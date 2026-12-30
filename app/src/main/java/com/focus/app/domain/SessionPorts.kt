@@ -119,6 +119,18 @@ interface RestrictionEnforcer {
      */
     suspend fun armShellTimer(remainingMillis: Long) {}
 
+    /** What is still outstanding, for the recovery screen. */
+    suspend fun cleanupInfo(): CleanupInfo = CleanupInfo(pending = hasPendingRelease())
+
+    /**
+     * A release the person asked for because fOCUS cannot recover by itself (unreadable records).
+     * True only when everything was confirmed undone.
+     */
+    suspend fun forceCleanup(): Boolean {
+        release()
+        return !hasPendingRelease()
+    }
+
     /** Removes every restriction. Must be safe to call at any time, also when nothing is applied. */
     suspend fun release()
 

@@ -21,6 +21,7 @@ import com.focus.app.R
 import com.focus.app.domain.DeploymentLevel
 import com.focus.app.domain.DeviceManagement
 import com.focus.app.domain.ProtectionPolicy
+import com.focus.app.domain.ShizukuFailure
 import com.focus.app.domain.ShizukuState
 import com.focus.app.ui.components.FocusScreen
 import com.focus.app.ui.components.Hairline
@@ -92,6 +93,9 @@ fun PermissionGuideScreen(
                         ShizukuState.Granted -> R.string.guide_shizuku_allowed
                         ShizukuState.NeedsPermission -> R.string.guide_shizuku_needs_permission
                         ShizukuState.NotRunning -> R.string.guide_shizuku_not_running
+                        ShizukuState.NotInstalled -> R.string.guide_shizuku_not_installed
+                        ShizukuState.Unsupported -> R.string.guide_shizuku_unsupported
+                        ShizukuState.PermissionDenied -> R.string.guide_shizuku_denied
                     },
                 ),
             )
@@ -129,7 +133,27 @@ fun PermissionGuideScreen(
                     )
                     NoteText(stringResource(R.string.guide_shizuku_note_permission))
                 }
-                ShizukuState.Granted -> Unit
+                ShizukuState.NotInstalled -> NoteText(stringResource(R.string.guide_shizuku_note_not_installed))
+                ShizukuState.Unsupported -> {
+                    NoteText(stringResource(R.string.guide_shizuku_note_unsupported))
+                    SecondaryButton(stringResource(R.string.guide_shizuku_open_action), { openShizuku(context) })
+                }
+                ShizukuState.PermissionDenied -> {
+                    NoteText(stringResource(R.string.guide_shizuku_note_denied))
+                    SecondaryButton(stringResource(R.string.guide_shizuku_open_action), { openShizuku(context) })
+                }
+                ShizukuState.Granted -> caps.shizukuFailure?.let { failure ->
+                    NoteText(
+                        stringResource(
+                            when (failure) {
+                                ShizukuFailure.ServiceUnavailable -> R.string.guide_shizuku_failed_unavailable
+                                ShizukuFailure.ServiceDied -> R.string.guide_shizuku_failed_died
+                                ShizukuFailure.TimedOut -> R.string.guide_shizuku_failed_timeout
+                                ShizukuFailure.CommandFailed -> R.string.guide_shizuku_failed_command
+                            },
+                        ),
+                    )
+                }
             }
         }
 

@@ -21,14 +21,49 @@ enum class DeploymentLevel {
 
 /** What fOCUS can tell about Shizuku right now. Read from the device every time, never assumed. */
 enum class ShizukuState {
-    /** Shizuku is not running (or too old, or not installed): nothing can be run with shell rights. */
+    /** The Shizuku app is not installed. */
+    NotInstalled,
+
+    /** Installed, but the service is not running or the connection was lost. */
     NotRunning,
+
+    /** The running Shizuku is too old for fOCUS. */
+    Unsupported,
 
     /** Shizuku is running but the person has not allowed fOCUS yet. */
     NeedsPermission,
 
+    /** The person denied it and Shizuku will not ask again. */
+    PermissionDenied,
+
     /** Shizuku is running and fOCUS is allowed to use it. */
     Granted,
+}
+
+/** The oldest Shizuku server whose user service fOCUS relies on. */
+const val MIN_SHIZUKU_VERSION = 12
+
+/** Order matters: nothing about permission or version can be asked while the service is not running. */
+fun shizukuStateOf(
+    alive: Boolean,
+    installed: () -> Boolean,
+    tooOld: () -> Boolean,
+    granted: () -> Boolean,
+    deniedForGood: () -> Boolean,
+): ShizukuState = when {
+    !alive -> if (installed()) ShizukuState.NotRunning else ShizukuState.NotInstalled
+    tooOld() -> ShizukuState.Unsupported
+    granted() -> ShizukuState.Granted
+    deniedForGood() -> ShizukuState.PermissionDenied
+    else -> ShizukuState.NeedsPermission
+}
+
+/** Why the last Shizuku command failed. */
+enum class ShizukuFailure {
+    ServiceUnavailable,
+    ServiceDied,
+    TimedOut,
+    CommandFailed,
 }
 
 /** What this device lets fOCUS do right now. Read again whenever the person returns from system settings. */
@@ -46,6 +81,8 @@ data class DeviceCapabilities(
     val shizuku: ShizukuState = ShizukuState.NotRunning,
     /** The debug log (Shizuku and restriction steps) for the guide screen. Empty if nothing ran yet in this process. */
     val shizukuDetails: String = "",
+    /** Why the last Shizuku command failed; null if the last one worked or none ran. */
+    val shizukuFailure: ShizukuFailure? = null,
 )
 
 /** What a mode can do on a regular device when it is only partly enforceable. */
@@ -89,10 +126,21 @@ data class RestrictionJournalEntry(
     val lockTaskSet: Boolean = false,
     /** The original Do Not Disturb state; non-null while fOCUS may have changed it. */
     val interruption: InterruptionSnapshot? = null,
+    /** What fOCUS itself set, to tell its own state from a later change by the person. Null in older records. */
+    val interruptionApplied: InterruptionSnapshot? = null,
     /** True while fOCUS may have blocked uninstalling apps; cleared only after that was confirmed undone. */
     val uninstallBlocked: Boolean = false,
+    /** Which backend made the changes. Null in records written before this was stored. */
+    val backend: DeploymentLevel? = null,
+    /** Wall-clock end of the session the changes belong to; the fallback deadline if the session state is unreadable. */
+    val sessionEndWallMillis: Long? = null,
+    /** When a release was last attempted. */
+    val lastReleaseAttemptMillis: Long? = null,
+    /** The stored record was corrupt or from an unknown format: what it listed is not known. Never overwritten. */
+    val damaged: Boolean = false,
 ) {
-    val isEmpty: Boolean get() = suspended.isEmpty() && !lockTaskSet && interruption == null && !uninstallBlocked
+    val isEmpty: Boolean
+        get() = !damaged && suspended.isEmpty() && !lockTaskSet && interruption == null && !uninstallBlocked
 }
 
 interface RestrictionJournal {
@@ -123,6 +171,12 @@ interface DeviceControl {
     /** Which of [packages] the system really reports as suspended. Uninstalled packages are not. */
     fun suspendedAmong(packages: Set<String>): Set<String>
 
+    /**
+     * Which of [packages] are not confirmed free. A release must use this: a state that cannot be read
+     * is not "released". The default suits a backend that can always read it.
+     */
+    fun notConfirmedReleased(packages: Set<String>): Set<String> = suspendedAmong(packages)
+
     /** Sets the Lock Task allowlist (fOCUS itself is always included); null removes it. False if the system refused. */
     fun setLockTaskAllowlist(packages: Set<String>?): Boolean
 
@@ -135,11 +189,26 @@ interface DeviceControl {
     /** Whether the Do Not Disturb state fOCUS sets is still in force. */
     fun isSilenced(): Boolean
 
+    /** The state [silenceExceptCalls] asks for when it starts from [original]. Changes nothing. */
+    fun plannedInterruption(original: InterruptionSnapshot): InterruptionSnapshot
+
     /**
-     * Puts the state back. True when nothing is left to do, which includes the person
-     * having changed Do Not Disturb themselves meanwhile (their change is never overwritten).
+     * True where silencing only switches a rule that belongs to fOCUS (Android 15+), so turning it on or
+     * off can never overwrite what the person set.
      */
-    fun restoreInterruption(snapshot: InterruptionSnapshot): Boolean
+    val silencingIsOwnRule: Boolean get() = false
+
+    /**
+     * Switches fOCUS's own rule off without needing any record. Only does something when
+     * [silencingIsOwnRule]; true if there is nothing left to do.
+     */
+    fun releaseOwnSilence(): Boolean = true
+
+    /**
+     * Undoes what fOCUS set ([applied]; null if not recorded), back to [original]. Anything the person
+     * changed meanwhile is never overwritten. True when nothing is left to do.
+     */
+    fun restoreInterruption(original: InterruptionSnapshot, applied: InterruptionSnapshot?): Boolean
 
     /** Gives up Device Owner status. False if not the owner or refused. */
     fun relinquishOwnership(): Boolean
@@ -172,8 +241,8 @@ interface DeviceControl {
     /** Stops that timer (needed for an early end). True when no timer is left, also when none was running. */
     fun cancelUnblockTimer(): Boolean = true
 
-    /** Whether that timer is running right now. */
-    fun unblockTimerRunning(): Boolean = false
+    /** Whether that timer is running right now; null when it cannot be told. */
+    fun unblockTimerRunning(): Boolean? = false
 
     /** Emits when something that matters changed: ownership, notification access, Do Not Disturb, installed apps. */
     fun changes(): Flow<Unit>
@@ -192,12 +261,20 @@ data class RestrictionStatus(
     val limit: CapabilityLimit? = null,
     /** Uninstalling apps (so also fOCUS) is blocked while the session runs. False if that could not be confirmed. */
     val uninstallBlocked: Boolean = false,
+    /** The person turned session protection on. */
+    val protectionRequested: Boolean = false,
+    /** Protected apps that are still suspended and could not be freed. */
+    val protectedStillBlocked: Int = 0,
     /** Blocking went through Shizuku and Shizuku has stopped: blocked apps stay blocked, the session keeps running. */
     val shizukuStopped: Boolean = false,
     /** A timer in the system shell will un-suspend the apps at the end by itself, without fOCUS or Shizuku. False if not confirmed running. */
     val shellTimer: Boolean = false,
     /** A shell timer was wanted (Shizuku level) but is not confirmed running: fOCUS itself must still end the blocks. */
     val shellTimerFailed: Boolean = false,
+    /** A shell timer was started, but whether it still runs cannot be checked now. */
+    val shellTimerUnknown: Boolean = false,
+    /** With [shizukuStopped]: what exactly is wrong with Shizuku. */
+    val shizukuProblem: ShizukuState? = null,
     /**
      * A running session could not be re-established yet (Shizuku or Device Owner not usable after a restart). The
      * blocks the system holds stay in force, the recovery information is kept, and fOCUS completes the recovery by
@@ -208,6 +285,11 @@ data class RestrictionStatus(
 
 /** What the UI may ask about the device. Implemented by `session.RestrictionCoordinator`. */
 interface DeviceManagement {
+    /** Block uninstall / force stop / clear data during a session. Ignored while a session runs. */
+    var sessionProtection: Boolean
+        get() = false
+        set(_) {}
+
     fun capabilities(): DeviceCapabilities
 
     val status: StateFlow<RestrictionStatus>
@@ -231,4 +313,9 @@ class MutableLockTaskSignal : LockTaskSignal {
     fun request(on: Boolean) {
         state.value = on
     }
+}
+
+/** The person's opt-in for session protection; off until they turn it on. */
+interface ProtectionSetting {
+    var enabled: Boolean
 }

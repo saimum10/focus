@@ -9,6 +9,7 @@ import com.focus.app.domain.EnforcementResult
 import com.focus.app.domain.FocusMode
 import com.focus.app.domain.InterruptionSnapshot
 import com.focus.app.domain.ProtectionReason
+import com.focus.app.domain.ProtectionSetting
 import com.focus.app.domain.RestrictionJournalEntry
 import com.focus.app.domain.SessionPlan
 import com.focus.app.domain.ShizukuState
@@ -419,12 +420,30 @@ class RestrictionCoordinatorTest {
     }
 
     @Test
-    fun check_detectsAnAppThatWasUnsuspended() = runBlocking {
+    fun check_suspendsAnAppAgain_insteadOfEndingTheSession() = runBlocking {
+        val rig = owner()
+        val c = rig.coordinator()
+        c.apply(plan(FocusMode.SelectedApps, "com.game"))
+        rig.device.suspended.remove("com.game") // uninstalled and installed again before any check saw it
+        assertNull(c.check())
+        assertTrue("com.game" in rig.device.suspended)
+        assertEquals(1, c.status.value.suspendedCount)
+    }
+
+    @Test
+    fun check_reportsAnAppItCannotSuspendAgain_andKeepsTrying() = runBlocking {
         val rig = owner()
         val c = rig.coordinator()
         c.apply(plan(FocusMode.SelectedApps, "com.game"))
         rig.device.suspended.remove("com.game")
-        assertEquals(EndReason.EnforcementLost, c.check())
+        rig.device.refuse = setOf("com.game")
+        assertNull(c.check())
+        assertEquals(0, c.status.value.suspendedCount)
+        assertEquals(1, c.status.value.notRestrictedCount)
+        rig.device.refuse = emptySet()
+        assertNull(c.check())
+        assertEquals(1, c.status.value.suspendedCount)
+        assertEquals(0, c.status.value.notRestrictedCount)
     }
 
     @Test
@@ -740,6 +759,49 @@ class RestrictionCoordinatorTest {
     }
 
     @Test
+    fun check_blocksAChosenAppAgain_whenItIsReinstalledLater() = runBlocking {
+        val rig = owner()
+        val c = rig.coordinator()
+        c.apply(plan(FocusMode.SelectedApps, "com.game", "com.mail"))
+        rig.device.suspended.remove("com.game")
+        rig.apps.apps = appList.filterNot { it.packageName == "com.game" }
+        assertNull(c.check()) // uninstalled
+        rig.apps.apps = appList
+        assertNull(c.check()) // installed again
+        assertTrue("com.game" in rig.device.suspended)
+        assertEquals(2, c.status.value.suspendedCount)
+    }
+
+    @Test
+    fun restore_selectedApps_allUninstalled_keepsTheSession_andBlocksThemWhenBack() = runBlocking {
+        val rig = owner()
+        rig.apps.apps = appList.filterNot { it.packageName == "com.game" }
+        val c = rig.coordinator()
+        assertEquals(EnforcementResult.Applied, c.restore(plan(FocusMode.SelectedApps, "com.game")))
+        rig.apps.apps = appList
+        assertNull(c.check())
+        assertTrue("com.game" in rig.device.suspended)
+    }
+
+    @Test
+    fun lockTask_alsoAllowsEssentialAppsWithoutALauncherIcon() = runBlocking {
+        val rig = owner()
+        rig.apps.essential = setOf("com.vendor.home")
+        rig.coordinator().apply(plan(FocusMode.FullFocus))
+        assertEquals(setOf("com.focus.app", "com.home", "com.vendor.home"), rig.device.lockTaskAllowlist)
+    }
+
+    @Test
+    fun lockTask_staysOff_whenEssentialAppsCannotBeFound() = runBlocking {
+        val rig = owner()
+        rig.apps.failEssential = true
+        val c = rig.coordinator()
+        assertEquals(EnforcementResult.Applied, c.apply(plan(FocusMode.FullFocus)))
+        assertEquals(null, rig.device.lockTaskAllowlist)
+        assertFalse(c.status.value.lockTaskRequested)
+    }
+
+    @Test
     fun check_doesNotAddAppsDuringSelectedApps() = runBlocking {
         val rig = owner()
         val c = rig.coordinator()
@@ -821,5 +883,248 @@ class RestrictionCoordinatorTest {
         assertTrue(c.capability(FocusMode.FullFocus) is com.focus.app.domain.Capability.Unavailable)
         rig.device.caps = ownerCaps
         assertEquals(com.focus.app.domain.Capability.Available, c.capability(FocusMode.FullFocus))
+    }
+
+    // ---- Phase 2 ------------------------------------------------------------------------
+
+    @Test
+    fun preExistingSuspension_survivesRelease() = runBlocking {
+        val rig = owner()
+        rig.device.suspended += "com.game"
+        val c = rig.coordinator()
+        c.apply(plan(FocusMode.SelectedApps, "com.game", "com.mail"))
+        assertEquals(setOf("com.mail"), rig.journal.stored!!.suspended)
+        c.release()
+        assertEquals(setOf("com.game"), rig.device.suspended)
+    }
+
+    @Test
+    fun appThatBecomesProtected_isFreedDuringTheSession() = runBlocking {
+        val rig = owner()
+        val c = rig.coordinator()
+        c.apply(plan(FocusMode.SelectedApps, "com.game", "com.mail"))
+        rig.apps.apps = appList.map { if (it.packageName == "com.mail") it.copy(protection = ProtectionReason.Launcher) else it }
+        c.check()
+        assertEquals(setOf("com.game"), rig.device.suspended)
+        assertEquals(setOf("com.game"), rig.journal.stored!!.suspended)
+    }
+
+    @Test
+    fun protectionToggle_offByDefault_andLockedDuringSession() = runBlocking {
+        val rig = owner()
+        val setting = object : ProtectionSetting { override var enabled = false }
+        val c = RestrictionCoordinator(
+            rig.device, rig.journal, rig.apps, rig.time, io = Dispatchers.Unconfined, protectionSetting = setting,
+        )
+        c.apply(plan(FocusMode.SelectedApps, "com.game"))
+        assertEquals(false, rig.device.uninstallBlocked)
+        c.sessionProtection = true
+        assertEquals(false, setting.enabled)
+    }
+
+    @Test
+    fun release_thatOnlyLooksSuccessful_keepsTheJournal() = runBlocking {
+        val rig = owner()
+        val c = rig.coordinator()
+        c.apply(plan(FocusMode.SelectedApps, "com.game", "com.mail"))
+        rig.device.ignoreUnsuspend = setOf("com.mail")
+        c.release()
+        assertEquals(setOf("com.mail"), rig.journal.stored!!.suspended)
+    }
+
+    @Test
+    fun protectedAppThatCannotBeFreed_isReportedAndKept() = runBlocking {
+        val rig = owner()
+        val c = rig.coordinator()
+        c.apply(plan(FocusMode.SelectedApps, "com.game", "com.mail"))
+        rig.device.refuseUnsuspend = setOf("com.mail")
+        rig.apps.apps = appList.map { if (it.packageName == "com.mail") it.copy(protection = ProtectionReason.Keyboard) else it }
+        c.check()
+        assertEquals(1, c.status.value.protectedStillBlocked)
+        assertTrue("com.mail" in rig.journal.stored!!.suspended)
+    }
+
+    // ---- Phase 3: unknown states are never reported as released or running ----------------
+
+    @Test
+    fun unreadableStateKeepsTheJournalOnRelease() = runBlocking {
+        val rig = shizuku()
+        val engine = rig.coordinator()
+        engine.apply(plan(FocusMode.FullFocus))
+        rig.device.unreadable = rig.device.suspended.toSet()
+        engine.release()
+        assertEquals(rig.device.unreadable, rig.journal.load()?.suspended)
+        rig.device.unreadable = emptySet()
+        engine.release()
+        assertNull(rig.journal.load())
+    }
+
+    @Test
+    fun timerThatCannotBeCheckedShowsUnknownAndIsNotRestarted() = runBlocking {
+        val rig = shizuku()
+        val engine = rig.coordinator()
+        engine.apply(plan(FocusMode.FullFocus))
+        engine.armShellTimer(60_000)
+        rig.device.timerStatusUnknown = true
+        engine.check()
+        assertTrue(engine.status.value.shellTimerUnknown)
+        assertFalse(engine.status.value.shellTimer)
+        assertEquals(1, rig.device.timerStarts)
+    }
+
+    // ---- Do Not Disturb: only fOCUS's own changes are undone ------------------------------
+
+    @Test
+    fun dnd_policyChangedByThePerson_isKept_evenThoughTheFilterIsUnchanged() = runBlocking {
+        val rig = regular()
+        val original = rig.device.interruption
+        val c = rig.coordinator()
+        c.apply(plan(FocusMode.CallOnly))
+        rig.device.interruption = rig.device.interruption.copy(messageSenders = 2)
+        c.release()
+        assertEquals(original.copy(messageSenders = 2), rig.device.interruption)
+        assertNull(rig.journal.stored)
+    }
+
+    @Test
+    fun dnd_filterChangedByThePerson_isKept() = runBlocking {
+        val rig = regular()
+        val original = rig.device.interruption
+        val c = rig.coordinator()
+        c.apply(plan(FocusMode.CallOnly))
+        rig.device.interruption = rig.device.interruption.copy(filter = 3)
+        c.release()
+        assertEquals(original.copy(filter = 3), rig.device.interruption)
+    }
+
+    @Test
+    fun dnd_whatTheSystemReallyApplied_isRecorded_andUndone() = runBlocking {
+        val rig = regular()
+        rig.device.normalisedBits = 64
+        val original = rig.device.interruption
+        val c = rig.coordinator()
+        c.apply(plan(FocusMode.CallOnly))
+        assertEquals(64, rig.journal.stored!!.interruptionApplied!!.categories)
+        c.release()
+        assertEquals(original, rig.device.interruption)
+    }
+
+    @Test
+    fun dnd_accessWithdrawnBeforeRelease_keepsTheRecord_andRestoresLater() = runBlocking {
+        val rig = regular()
+        val original = rig.device.interruption
+        val c = rig.coordinator()
+        c.apply(plan(FocusMode.CallOnly))
+        rig.device.dndGranted = false
+        c.release()
+        assertEquals(original, rig.journal.stored!!.interruption)
+        assertEquals(PRIORITY, rig.journal.stored!!.interruptionApplied!!.filter)
+        rig.device.dndGranted = true
+        c.release()
+        assertEquals(original, rig.device.interruption)
+        assertNull(rig.journal.stored)
+    }
+
+    @Test
+    fun dnd_unreadableState_changesNothing() = runBlocking {
+        val rig = regular()
+        rig.device.throwOnReadInterruption = true
+        assertEquals(EnforcementResult.Failed(EndReason.PermissionLost), rig.coordinator().apply(plan(FocusMode.CallOnly)))
+        assertEquals(0, rig.device.silenceCalls)
+        assertNull(rig.journal.stored)
+    }
+
+    @Test
+    fun dnd_restartWhileStillSilent_writesNothing() = runBlocking {
+        val rig = regular()
+        rig.coordinator().apply(plan(FocusMode.CallOnly))
+        rig.device.interruption = rig.device.interruption.copy(messageSenders = 2)
+        val next = rig.coordinator()
+        assertEquals(EnforcementResult.Applied, next.restore(plan(FocusMode.CallOnly)))
+        assertEquals(1, rig.device.silenceCalls)
+        assertEquals(2, rig.device.interruption.messageSenders)
+        assertTrue(next.status.value.notificationsSilenced)
+    }
+
+    @Test
+    fun dnd_restartAfterThePersonTurnedItOff_doesNotTurnItOnAgain() = runBlocking {
+        val rig = regular()
+        rig.coordinator().apply(plan(FocusMode.CallOnly))
+        rig.device.interruption = rig.device.interruption.copy(filter = 1, messageSenders = 2)
+        val result = rig.coordinator().restore(plan(FocusMode.CallOnly))
+        assertEquals(EnforcementResult.Failed(EndReason.EnforcementLost), result)
+        assertEquals(1, rig.device.silenceCalls)
+        assertEquals(1, rig.device.interruption.filter)
+        assertEquals(2, rig.device.interruption.messageSenders)
+    }
+
+    @Test
+    fun dnd_restartAfterACrashBeforeSilencing_silencesNow() = runBlocking {
+        val rig = regular()
+        val original = rig.device.interruption
+        rig.journal.stored = RestrictionJournalEntry(interruption = original, interruptionApplied = original.copy(filter = PRIORITY))
+        assertEquals(EnforcementResult.Applied, rig.coordinator().restore(plan(FocusMode.CallOnly)))
+        assertEquals(1, rig.device.silenceCalls)
+    }
+
+    @Test
+    fun dnd_ownRule_isSwitchedOnAgainAfterARestart() = runBlocking {
+        val rig = regular()
+        rig.device.silencingIsOwnRule = true
+        rig.coordinator().apply(plan(FocusMode.CallOnly))
+        rig.device.interruption = rig.device.interruption.copy(filter = 1)
+        assertEquals(EnforcementResult.Applied, rig.coordinator().restore(plan(FocusMode.CallOnly)))
+        assertEquals(2, rig.device.silenceCalls)
+    }
+
+    @Test
+    fun dnd_ownRule_isSwitchedOffEvenIfTheRecordIsUnreadable() = runBlocking {
+        val rig = regular()
+        rig.device.silencingIsOwnRule = true
+        val c = rig.coordinator()
+        c.apply(plan(FocusMode.CallOnly))
+        rig.journal.failLoad = true
+        c.release()
+        assertFalse(rig.device.silenced)
+        assertEquals(1, rig.device.ownSilenceReleases)
+    }
+
+    @Test
+    fun dnd_deviceOwner_statusStopsClaimingSilenceWhenAccessIsWithdrawn() = runBlocking {
+        val rig = owner()
+        rig.device.caps = ownerCaps.copy(notificationControlGranted = true)
+        val c = rig.coordinator()
+        c.apply(plan(FocusMode.CallOnly))
+        assertTrue(c.status.value.notificationsSilenced)
+        rig.device.caps = ownerCaps.copy(notificationControlGranted = false)
+        rig.time.advance(10_000L)
+        assertNull(c.check())
+        assertFalse(c.status.value.notificationsSilenced)
+    }
+
+    // ---- role changes while a session runs ------------------------------------------------
+
+    @Test
+    fun roleChange_lockTaskAllowlistFollowsANewEssentialApp() = runBlocking {
+        val rig = owner()
+        val c = rig.coordinator()
+        c.apply(plan(FocusMode.FullFocus))
+        assertFalse("com.newdialer" in rig.device.lockTaskAllowlist!!)
+        rig.apps.essential = setOf("com.newdialer")
+        c.check()
+        assertTrue("com.newdialer" in rig.device.lockTaskAllowlist!!)
+    }
+
+    @Test
+    fun roleChange_anAppThatStopsBeingProtectedIsBlockedAgain() = runBlocking {
+        val rig = owner()
+        val c = rig.coordinator()
+        c.apply(plan(FocusMode.SelectedApps, "com.game", "com.mail"))
+        rig.apps.apps = appList.map { if (it.packageName == "com.mail") it.copy(protection = ProtectionReason.Phone) else it }
+        c.check()
+        assertEquals(setOf("com.game"), rig.device.suspended)
+        rig.apps.apps = appList
+        c.check()
+        assertEquals(setOf("com.game", "com.mail"), rig.device.suspended)
     }
 }

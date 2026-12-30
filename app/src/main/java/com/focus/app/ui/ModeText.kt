@@ -37,12 +37,17 @@ fun DraftProblem.messageRes(): Int = when (this) {
 
 @StringRes
 fun ProtectionReason.textRes(): Int = when (this) {
+    ProtectionReason.Shizuku -> R.string.protection_shizuku
+    ProtectionReason.Accessibility -> R.string.protection_accessibility
     ProtectionReason.ThisApp -> R.string.protection_this_app
     ProtectionReason.Launcher -> R.string.protection_launcher
     ProtectionReason.Phone -> R.string.protection_phone
     ProtectionReason.Emergency -> R.string.protection_emergency
     ProtectionReason.Settings -> R.string.protection_settings
     ProtectionReason.SystemCore -> R.string.protection_system
+    ProtectionReason.Keyboard -> R.string.protection_keyboard
+    ProtectionReason.Clock -> R.string.protection_clock
+    ProtectionReason.AlwaysAllowed -> R.string.protection_allowed
 }
 
 @StringRes

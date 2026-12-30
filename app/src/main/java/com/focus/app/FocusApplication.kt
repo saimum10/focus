@@ -1,5 +1,6 @@
 package com.focus.app
 
+import com.focus.app.domain.ProtectionSetting
 import android.app.Application
 import com.focus.app.data.DataStoreAppSelectionRepository
 import com.focus.app.data.DataStoreAuditLog
@@ -10,6 +11,7 @@ import com.focus.app.data.DataStoreSessionStore
 import com.focus.app.data.room.FocusDatabase
 import com.focus.app.data.room.RoomScheduleRepository
 import com.focus.app.data.room.RoomSessionHistoryRepository
+import com.focus.app.device.AlarmWakeScheduler
 import com.focus.app.device.AndroidTimeSource
 import com.focus.app.device.AndroidDeviceControl
 import com.focus.app.device.PackageAppIconSource
@@ -22,6 +24,7 @@ import com.focus.app.domain.SessionControllerHolder
 import com.focus.app.domain.SessionState
 import com.focus.app.recovery.Pbkdf2PinHasher
 import com.focus.app.recovery.RecoveryService
+import com.focus.app.session.CompositeWakeScheduler
 import com.focus.app.session.RestrictionCoordinator
 import com.focus.app.session.SessionEngine
 import com.focus.app.ui.FocusDependencies
@@ -31,6 +34,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -45,13 +49,22 @@ class FocusApplication : Application(), SessionControllerHolder {
     private val database: FocusDatabase by lazy { FocusDatabase.create(this) }
     private val sessionHistory by lazy { RoomSessionHistoryRepository(database.historyDao()) }
     private val lockTaskSignal = MutableLockTaskSignal()
-    private val installedApps by lazy { PackageInstalledAppsSource(this) }
+    private val alwaysAllowed by lazy { DataStoreAppSelectionRepository.alwaysAllowed(this) }
+    private val installedApps by lazy {
+        PackageInstalledAppsSource(this) { alwaysAllowed.selectedPackages.first() }
+    }
 
     /** Applies and removes the real restrictions; also what the UI asks about device capabilities. */
     private val restrictions: RestrictionCoordinator by lazy {
         RestrictionCoordinator(
             device = AndroidDeviceControl(this, lockTaskSignal),
             journal = DataStoreRestrictionJournal(this),
+            protectionSetting = object : ProtectionSetting {
+                private val prefs get() = getSharedPreferences("protection", MODE_PRIVATE)
+                override var enabled: Boolean
+                    get() = prefs.getBoolean("enabled", false)
+                    set(value) = prefs.edit().putBoolean("enabled", value).apply()
+            },
             apps = installedApps,
             time = AndroidTimeSource(this),
         )
@@ -65,7 +78,7 @@ class FocusApplication : Application(), SessionControllerHolder {
             scheduleRepository = RoomScheduleRepository(database.scheduleDao()),
             enforcer = restrictions,
             time = AndroidTimeSource(this),
-            waker = WorkManagerWakeScheduler(this),
+            waker = CompositeWakeScheduler(listOf(WorkManagerWakeScheduler(this), AlarmWakeScheduler(this))),
             timerScope = applicationScope,
         )
     }
@@ -89,6 +102,7 @@ class FocusApplication : Application(), SessionControllerHolder {
             installedApps = installedApps,
             appIcons = PackageAppIconSource(this),
             appSelection = DataStoreAppSelectionRepository(this),
+            alwaysAllowed = alwaysAllowed,
             management = restrictions,
             lockTask = lockTaskSignal,
             recovery = recoveryController,
@@ -107,7 +121,10 @@ class FocusApplication : Application(), SessionControllerHolder {
                 // No session running after that: undo anything an earlier process left behind
                 // (a crash, a restart, a release that failed). A running session re-applied its own.
                 val state = sessionController.state.value
-                if (state !is SessionState.Active && state !is SessionState.RecoveryPending) {
+                // Unreadable state may be a running session: the engine decides then, not this cleanup.
+                if (state !is SessionState.Active && state !is SessionState.RecoveryPending &&
+                    !sessionController.recovery.value.stateUnreadable
+                ) {
                     restrictions.releaseIfNotApplied()
                 }
             } catch (e: CancellationException) {

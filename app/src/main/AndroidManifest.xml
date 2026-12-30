@@ -2,15 +2,15 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!--
-        fOCUS itself still declares NO permissions (Phases 1-8); the WorkManager
-        library merges in a few normal install-time ones (to be checked on the built APK). Each later permission is added in the phase
-        that needs it, with an in-app explanation (see README, "Permissions").
+        fOCUS itself declares one permission, RECEIVE_BOOT_COMPLETED (explained below). Libraries
+        (WorkManager, the Shizuku provider) merge in a few more; see README, "Permissions", and the
+        CI run summary for the list of an actual build.
         Phase 6 adds none: emergency access only opens the phone's own dialer through an intent
         (the <queries> entry for DIAL already covers it), and PIN screens use FLAG_SECURE.
         Phase 5 adds no permission either: Do Not Disturb access is a special grant the
         person gives in system settings, and Device Owner status is given by provisioning.
-        Shizuku support adds no permission either: the ShizukuProvider below only receives the
-        connection from the Shizuku app, and the person must allow fOCUS inside Shizuku.
+        Shizuku: the ShizukuProvider below only receives the connection from the Shizuku app, and the
+        person must still allow fOCUS inside Shizuku.
         Notably there is no INTERNET permission: fOCUS processes and stores
         everything locally.
 
@@ -50,6 +50,13 @@
         <intent>
             <action android:name="android.settings.NOTIFICATION_POLICY_ACCESS_SETTINGS" />
         </intent>
+        <!-- To recognise the clock app, so alarms are never blocked. -->
+        <intent>
+            <action android:name="android.intent.action.SHOW_ALARMS" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SET_ALARM" />
+        </intent>
         <!-- Only to open the Shizuku app from the in-app guide. -->
         <package android:name="moe.shizuku.privileged.api" />
     </queries>
@@ -83,6 +90,8 @@
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
             </intent-filter>
         </receiver>
 

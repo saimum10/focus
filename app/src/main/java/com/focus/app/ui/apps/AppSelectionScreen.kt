@@ -51,16 +51,21 @@ fun AppSelectionScreen(
     onRetry: () -> Unit,
     onContinue: () -> Unit,
     onBack: () -> Unit,
+    title: String = stringResource(R.string.apps_title),
+    actionLabel: String = stringResource(R.string.action_continue),
+    requireSelection: Boolean = true,
+    note: String? = null,
 ) {
     val selectedCount = (state as? AppListUiState.Loaded)?.selected?.size ?: 0
     FocusScreen(
-        title = stringResource(R.string.apps_title),
+        title = title,
         onBack = onBack,
         scrollable = false,
         actions = {
-            PrimaryButton(stringResource(R.string.action_continue), onContinue, enabled = selectedCount > 0)
+            PrimaryButton(actionLabel, onContinue, enabled = !requireSelection || selectedCount > 0)
         },
     ) {
+        if (note != null) NoteText(note)
         when (state) {
             AppListUiState.Loading -> NoteText(stringResource(R.string.apps_loading))
             AppListUiState.Failed -> {

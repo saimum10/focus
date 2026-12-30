@@ -1,6 +1,7 @@
 package com.focus.app.session
 
 import com.focus.app.domain.Capability
+import com.focus.app.domain.CleanupInfo
 import com.focus.app.domain.DraftProblem
 import com.focus.app.domain.DurationCheck
 import com.focus.app.domain.DurationPolicy
@@ -8,6 +9,7 @@ import com.focus.app.domain.EndReason
 import com.focus.app.domain.EnforcementResult
 import com.focus.app.domain.FinishedSession
 import com.focus.app.domain.FocusMode
+import com.focus.app.domain.RecoveryReport
 import com.focus.app.domain.RestrictionEnforcer
 import com.focus.app.domain.RunningSession
 import com.focus.app.domain.ScheduleEntry
@@ -87,6 +89,15 @@ class SessionEngine(
     override val state: StateFlow<SessionState> = mutableState.asStateFlow()
     override val schedules: Flow<List<ScheduleEntry>> = scheduleRepository.observeAll()
 
+    private val mutableRecovery = MutableStateFlow(RecoveryReport())
+    override val recovery: StateFlow<RecoveryReport> = mutableRecovery.asStateFlow()
+
+    /** The stored state exists but cannot be read. Nothing is started or overwritten while this is true. */
+    private var stateUnreadable = false
+
+    /** The last state could not be written; written again by the next reconcile. */
+    private var unsaved = false
+
     /** Whether restrictions were (re-)applied by this process. False after a restart until [reconcile] runs. */
     private var restrictionsApplied = false
     private var timerJob: Job? = null
@@ -112,10 +123,43 @@ class SessionEngine(
     private suspend fun reconcileInternal(fromTick: Boolean) = mutex.withLock {
         releaseTriedThisPass = false
         ensureRestoredLocked()
+        retrySaveLocked()
         tendRunningSessionLocked()
         startDueScheduleLocked()
         settleReleaseLocked()
+        publishRecoveryLocked()
         armWakeLocked(fromTick)
+    }
+
+    override suspend fun releaseManually(): Boolean = mutex.withLock {
+        ensureRestoredLocked()
+        publishRecoveryLocked()
+        if (!mutableRecovery.value.manualReleaseAllowed) return@withLock false
+        // A healthy, readable session is never ended here: that is what the trusted person is for.
+        if (runningSession(mutableState.value) != null && !restorePending) return@withLock false
+        val done = try {
+            enforcer.forceCleanup()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
+        }
+        if (done) {
+            val running = runningSession(mutableState.value)
+            stateUnreadable = false
+            restorePending = false
+            restrictionsApplied = false
+            releaseAttempts = 0
+            if (running != null) {
+                val now = time.now()
+                endLocked(SessionEvent.Lost(EndReason.InternalError, now.wallMillis, SessionTiming.elapsedMillis(running, now)))
+            } else {
+                commit(SessionState.Idle)
+            }
+        }
+        publishRecoveryLocked()
+        armWakeLocked()
+        done
     }
 
     override suspend fun beginConfiguring() = mutex.withLock {
@@ -140,6 +184,7 @@ class SessionEngine(
         val check = checkStartLocked(plan)
         if (check != StartCheck.Ok) return@withLock StartResult.Rejected(check)
         val result = startLocked(plan, SessionSource.Manual, plan.durationMinutes * MILLIS_PER_MINUTE)
+        publishRecoveryLocked()
         armWakeLocked()
         result
     }
@@ -176,7 +221,7 @@ class SessionEngine(
     override suspend fun acknowledge() = mutex.withLock {
         ensureRestoredLocked()
         val current = mutableState.value
-        if (current is SessionState.Finished) {
+        if (current is SessionState.Finished && !stateUnreadable) {
             // Idempotent: makes sure the result is in history even if the earlier write failed.
             recordHistory(current)
             transitionLocked(SessionEvent.Acknowledged)
@@ -202,6 +247,7 @@ class SessionEngine(
         if (mutableState.value !is SessionState.RecoveryPending) return@withLock false
         val now = time.now()
         val ended = endLocked(SessionEvent.RecoveryFinished(now.wallMillis, SessionTiming.elapsedMillis(session, now)))
+        publishRecoveryLocked()
         armWakeLocked()
         ended
     }
@@ -211,18 +257,21 @@ class SessionEngine(
         val session = runningSession(mutableState.value) ?: return@withLock
         val now = time.now()
         endLocked(SessionEvent.Lost(reason, now.wallMillis, SessionTiming.elapsedMillis(session, now)))
+        publishRecoveryLocked()
         armWakeLocked()
     }
 
     // ---- Restore and reconcile ----------------------------------------------------------
 
     private suspend fun ensureRestoredLocked() {
-        if (mutableState.value !is SessionState.Restoring) return
+        if (mutableState.value !is SessionState.Restoring && !stateUnreadable) return
         val now = time.now()
         val loaded = try {
             store.load()
         } catch (e: IOException) {
             // Cannot tell whether a session was running. Say so instead of showing Idle.
+            if (stateUnreadable) return
+            stateUnreadable = true
             mutableState.value = SessionState.Failed(
                 FinishedSession(
                     id = newId(),
@@ -238,6 +287,7 @@ class SessionEngine(
             )
             return
         }
+        stateUnreadable = false
         when (loaded) {
             null, SessionState.Idle, SessionState.Restoring, SessionState.Configuring ->
                 mutableState.value = SessionState.Idle
@@ -301,7 +351,7 @@ class SessionEngine(
     }
 
     private suspend fun startDueScheduleLocked() {
-        if (!mutableState.value.allowsNewSession) return
+        if (stateUnreadable || !mutableState.value.allowsNewSession) return
         val now = time.now()
         val z = zone()
         val entries = try {
@@ -396,6 +446,7 @@ class SessionEngine(
             }
         }
         if (problems.isNotEmpty()) return StartCheck.Invalid(problems)
+        if (stateUnreadable) return StartCheck.Unavailable(UnavailableReason.StorageError)
         if (!mutableState.value.allowsNewSession) return StartCheck.SessionRunning
         val capability = capabilitySafely(plan.mode)
         if (capability is Capability.Unavailable) return StartCheck.Unavailable(capability.reason)
@@ -481,14 +532,32 @@ class SessionEngine(
      * [required] a storage failure is thrown and nothing is published.
      */
     private suspend fun commit(next: SessionState, required: Boolean = false) {
-        if (next !is SessionState.Restoring && next !is SessionState.Configuring) {
+        // An unreadable stored state is not overwritten by ordinary transitions.
+        if (!stateUnreadable && next !is SessionState.Restoring && next !is SessionState.Configuring) {
             try {
                 store.save(next)
+                unsaved = false
             } catch (e: IOException) {
                 if (required) throw e
+                unsaved = true
             }
         }
         mutableState.value = next
+    }
+
+    private suspend fun retrySaveLocked() {
+        if (unsaved) commit(mutableState.value)
+    }
+
+    private suspend fun publishRecoveryLocked() {
+        val cleanup = try {
+            enforcer.cleanupInfo()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            CleanupInfo(pending = true)
+        }
+        mutableRecovery.value = RecoveryReport(stateUnreadable, restorePending, cleanup)
     }
 
     private suspend fun recordHistory(state: SessionState) {
@@ -552,6 +621,24 @@ class SessionEngine(
         if (runningSession(mutableState.value) != null) return
         if (mutableState.value is SessionState.Starting) return
         if (releaseTriedThisPass) return // a session just ended in this very pass: its release was just tried
+        if (stateUnreadable) {
+            // Release on its own only once the recorded end of the session has passed.
+            val deadline = try {
+                enforcer.cleanupInfo().sessionEndWallMillis
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+            if (deadline == null || time.now().wallMillis < deadline) return
+            releaseSafely()
+            if (!pendingReleaseSafely()) {
+                stateUnreadable = false
+                releaseAttempts = 0
+                commit(SessionState.Idle)
+                return
+            }
+        }
         if (!pendingReleaseSafely()) {
             releaseAttempts = 0
             return
@@ -620,7 +707,7 @@ class SessionEngine(
             val remaining = SessionTiming.remainingMillis(running, now)
             if (retry != null) minOf(remaining, retry) else remaining
         } else if (mutableState.value.allowsNewSession) {
-            val schedule = nextScheduleStart(now)?.let { it - now.wallMillis }
+            val schedule = if (stateUnreadable) RETRY_MAX_MILLIS else nextScheduleStart(now)?.let { it - now.wallMillis }
             listOfNotNull(schedule, retry).minOrNull()
         } else {
             null
@@ -670,6 +757,7 @@ class SessionEngine(
         val attempts = when {
             restorePending -> pendingAttempts
             releaseAttempts > 0 -> releaseAttempts
+            unsaved -> 1
             else -> return null
         }.coerceAtLeast(1)
         val factor = 1L shl (attempts - 1).coerceAtMost(4)

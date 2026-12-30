@@ -23,8 +23,8 @@ val hasReleaseSigning: Boolean =
 
 android {
     namespace = "com.focus.app"
-    // Compose 1.13 (BOM 2026.11.01) requires compileSdk 37.1 or later. AGP 9.2 lists 37.0
-    // as its newest supported level, so the warning for 37.1 is suppressed in gradle.properties.
+    // Compose 1.13 (BOM 2026.11.01) requires compileSdk 37.1 or later, and API 37.1 needs
+    // AGP 9.3.1 or later.
     compileSdk {
         version = release(37) {
             minorApiLevel = 1
@@ -62,6 +62,13 @@ android {
     }
 
     buildTypes {
+        // Debug builds use the same permanent key when it is provided. A Device Owner app can only be
+        // updated by an APK with the same signature, and a CI runner makes a new debug key every time.
+        debug {
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
@@ -82,6 +89,7 @@ android {
 
     buildFeatures {
         compose = true
+        aidl = true // the Shizuku user service
     }
 }
 

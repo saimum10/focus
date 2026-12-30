@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Debug builds only. testOnly lets a computer remove Device Owner while developing:
+      adb shell dpm remove-active-admin com.focus.app/.device.FocusDeviceAdminReceiver
+    Such an APK installs only with "adb install -t". Release builds do not have this.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application android:testOnly="true" />
+
+</manifest>

@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import com.focus.app.R
+import com.focus.app.domain.ShizukuState
 import com.focus.app.domain.CapabilityLimit
 import com.focus.app.domain.FocusMode
 import com.focus.app.domain.RestrictionStatus
@@ -82,12 +83,24 @@ fun ActiveSessionScreen(
             if (status.shellTimer) {
                 InfoRow(stringResource(R.string.active_shell_timer), stringResource(R.string.active_shell_timer_on))
             }
+            if (status.shellTimerUnknown) {
+                InfoRow(stringResource(R.string.active_shell_timer), stringResource(R.string.active_shell_timer_unknown))
+            }
             if (status.shellTimerFailed) NoteText(stringResource(R.string.active_shell_timer_failed_note))
             if (status.recoveryPending) NoteText(stringResource(R.string.active_recovery_pending_note))
-            if (status.shizukuStopped && !status.recoveryPending) NoteText(stringResource(R.string.active_shizuku_stopped_note))
-            if (!status.recoveryPending && status.suspendedCount > 0 && !status.uninstallBlocked) {
+            if (status.shizukuStopped) {
+                val permissionLost = status.shizukuProblem == ShizukuState.NeedsPermission ||
+                    status.shizukuProblem == ShizukuState.PermissionDenied
+                when {
+                    permissionLost -> NoteText(stringResource(R.string.active_shizuku_permission_note))
+                    status.shizukuProblem == ShizukuState.NotInstalled -> NoteText(stringResource(R.string.active_shizuku_removed_note))
+                    !status.recoveryPending -> NoteText(stringResource(R.string.active_shizuku_stopped_note))
+                }
+            }
+            if (!status.recoveryPending && status.suspendedCount > 0 && status.protectionRequested && !status.uninstallBlocked) {
                 NoteText(stringResource(R.string.active_uninstall_note))
             }
+            if (status.protectedStillBlocked > 0) NoteText(stringResource(R.string.active_protected_stuck_note, status.protectedStillBlocked))
             if (status.notRestrictedCount > 0) {
                 NoteText(pluralStringResource(R.plurals.apps_not_restricted_count, status.notRestrictedCount, status.notRestrictedCount))
             }

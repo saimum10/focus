@@ -11,9 +11,11 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
 import androidx.core.content.ContextCompat
+import com.focus.app.domain.DebugLog
 import com.focus.app.domain.DeploymentLevel
 import com.focus.app.domain.DeviceCapabilities
 import com.focus.app.domain.DeviceControl
+import com.focus.app.domain.InterruptionRestore
 import com.focus.app.domain.InterruptionSnapshot
 import com.focus.app.domain.MutableLockTaskSignal
 import com.focus.app.domain.ProtectionPolicy
@@ -49,13 +51,18 @@ class AndroidDeviceControl(
     private val nm: NotificationManager? = app.getSystemService(NotificationManager::class.java)
     private val admin = ComponentName(app, FocusDeviceAdminReceiver::class.java)
 
-    private val shizuku = ShizukuShell()
+    private val gateway = ShizukuGateway(app)
+    private val shizuku = ShizukuShell(gateway.transport, gateway::packageSuspended)
 
-    private fun isOwner(): Boolean = dpm?.isDeviceOwnerApp(app.packageName) == true
+    private fun isOwner(): Boolean =
+        dpm?.let { it.isDeviceOwnerApp(app.packageName) && it.isAdminActive(admin) } == true
+
+    /** What was already restricted before fOCUS set session protection; those are never cleared by fOCUS. */
+    private val baseline get() = app.getSharedPreferences("protection_baseline", Context.MODE_PRIVATE)
 
     override fun current(): DeviceCapabilities {
         val owner = isOwner()
-        val shizukuState = shizuku.state()
+        val shizukuState = gateway.state()
         val viaShizuku = !owner && shizukuState == ShizukuState.Granted
         return DeviceCapabilities(
             level = when {
@@ -68,11 +75,12 @@ class AndroidDeviceControl(
             notificationControlAvailable = nm != null && policyAccessScreenExists(),
             notificationControlGranted = nm?.isNotificationPolicyAccessGranted == true,
             shizuku = shizukuState,
-            shizukuDetails = shizuku.details(),
+            shizukuDetails = DebugLog.text(),
+            shizukuFailure = shizuku.lastFailure,
         )
     }
 
-    override fun requestShizukuPermission(): Boolean = shizuku.requestPermission()
+    override fun requestShizukuPermission(): Boolean = gateway.requestPermission()
 
     @Suppress("DEPRECATION")
     private fun policyAccessScreenExists(): Boolean {
@@ -92,14 +100,14 @@ class AndroidDeviceControl(
         if (manager != null && isOwner()) {
             return manager.setPackagesSuspended(admin, packages.toTypedArray(), suspended).toSet()
         }
-        if (shizuku.state() == ShizukuState.Granted) return shizuku.setSuspended(packages, suspended)
+        if (gateway.state() == ShizukuState.Granted) return shizuku.setSuspended(packages, suspended)
         return packages
     }
 
     override fun forceStop(packages: Set<String>) {
         if (packages.isEmpty()) return
         // Only Shizuku can do this. On a Device Owner, setPackagesSuspended already stops the app.
-        if (!isOwner() && shizuku.state() == ShizukuState.Granted) shizuku.forceStop(packages)
+        if (!isOwner() && gateway.state() == ShizukuState.Granted) shizuku.forceStop(packages)
     }
 
     override fun suspendedAmong(packages: Set<String>): Set<String> {
@@ -108,7 +116,7 @@ class AndroidDeviceControl(
             // With neither Device Owner nor a usable Shizuku the state cannot be read. Answering "none"
             // would let the engine clear its journal while apps may still be suspended, so this throws:
             // the engine then keeps the journal and tries again when Shizuku is back.
-            check(shizuku.state() == ShizukuState.Granted) { "Suspension state cannot be read without Device Owner or Shizuku" }
+            check(gateway.state() == ShizukuState.Granted) { "Suspension state cannot be read without Device Owner or Shizuku" }
             return shizuku.suspendedAmong(packages)
         }
         return packages.filterTo(HashSet()) { pkg ->
@@ -118,6 +126,12 @@ class AndroidDeviceControl(
                 false // uninstalled: nothing to restrict
             }
         }
+    }
+
+    override fun notConfirmedReleased(packages: Set<String>): Set<String> {
+        if (isOwner()) return suspendedAmong(packages)
+        check(gateway.state() == ShizukuState.Granted) { "Suspension state cannot be read without Device Owner or Shizuku" }
+        return shizuku.notConfirmedReleased(packages)
     }
 
     // ---- Session protection: fOCUS and the Shizuku app cannot be removed, stopped or wiped -----
@@ -139,7 +153,7 @@ class AndroidDeviceControl(
      * Everything is saved by the system, so it survives a restart. Counts as done only when read back as requested.
      * When removing, both packages are always named, so nothing is left behind if Shizuku was uninstalled meanwhile.
      */
-    private fun setOwnerProtection(manager: DevicePolicyManager, blocked: Boolean): Boolean {
+    private fun setOwnerProtection(manager: DevicePolicyManager, blocked: Boolean, keep: Set<String>): Boolean {
         val everyTarget = setOf(app.packageName, ProtectionPolicy.SHIZUKU_PACKAGE)
         val targets: Set<String> = if (blocked) {
             buildSet<String> {
@@ -149,20 +163,22 @@ class AndroidDeviceControl(
         } else {
             everyTarget
         }
+        val removableControl = everyTarget.filterTo(HashSet()) { "c:$it" !in keep }
         return try {
             var confirmed = true
             for (pkg in targets) {
+                if (!blocked && "u:$pkg" in keep) continue
                 manager.setUninstallBlocked(admin, pkg, blocked)
                 if (manager.isUninstallBlocked(admin, pkg) != blocked) confirmed = false
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 val current = manager.getUserControlDisabledPackages(admin).toSet()
-                val wanted = if (blocked) current + targets else current - everyTarget
+                val wanted = if (blocked) current + targets else current - removableControl
                 manager.setUserControlDisabledPackages(admin, wanted.toList())
                 val after = manager.getUserControlDisabledPackages(admin).toSet()
                 if (blocked && !after.containsAll(targets)) confirmed = false
-                if (!blocked && after.any { it in everyTarget }) confirmed = false
-            } else {
+                if (!blocked && after.any { it in removableControl }) confirmed = false
+            } else if (blocked || "r" !in keep) {
                 if (blocked) {
                     manager.addUserRestriction(admin, NO_CONTROL_APPS)
                 } else {
@@ -180,22 +196,49 @@ class AndroidDeviceControl(
 
     override fun setUninstallBlocked(blocked: Boolean): Boolean {
         val manager = dpm
-        if (manager != null && isOwner()) return setOwnerProtection(manager, blocked)
+        if (manager != null && isOwner()) {
+            if (blocked && !baseline.contains("owner")) {
+                val before = try { ownerState(manager) } catch (_: SecurityException) { return false }
+                if (!baseline.edit().putStringSet("owner", before).commit()) return false
+            }
+            val ok = setOwnerProtection(manager, blocked, baseline.getStringSet("owner", null).orEmpty())
+            if (ok && !blocked) baseline.edit().remove("owner").commit()
+            return ok
+        }
         // Not confirmable without Device Owner or Shizuku, in either direction: the engine keeps its journal.
-        if (shizuku.state() != ShizukuState.Granted) return false
-        return shizuku.setUninstallBlocked(blocked)
+        if (gateway.state() != ShizukuState.Granted) return false
+        if (blocked && !baseline.contains("shell")) {
+            if (!baseline.edit().putStringSet("shell", shizuku.listedRestrictions()).commit()) return false
+        }
+        val keep = if (blocked) emptySet() else baseline.getStringSet("shell", null).orEmpty()
+        val ok = shizuku.setUninstallBlocked(blocked, ShizukuShell.PROTECTION_KEYS - keep)
+        if (ok && !blocked) baseline.edit().remove("shell").commit()
+        return ok
+    }
+
+    private fun ownerState(manager: DevicePolicyManager): Set<String> = buildSet {
+        for (pkg in setOf(app.packageName, ProtectionPolicy.SHIZUKU_PACKAGE)) {
+            if (manager.isUninstallBlocked(admin, pkg)) add("u:$pkg")
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            manager.getUserControlDisabledPackages(admin).forEach { add("c:$it") }
+        } else if (manager.getUserRestrictions(admin).getBoolean(NO_CONTROL_APPS)) {
+            add("r")
+        }
     }
 
     override fun uninstallBlockHolds(): Boolean? {
         val manager = dpm
         if (manager != null && isOwner()) {
             return try {
-                manager.isUninstallBlocked(admin, app.packageName)
+                manager.isUninstallBlocked(admin, app.packageName) &&
+                    (Build.VERSION.SDK_INT < Build.VERSION_CODES.R ||
+                        app.packageName in manager.getUserControlDisabledPackages(admin))
             } catch (_: SecurityException) {
                 null
             }
         }
-        if (shizuku.state() != ShizukuState.Granted) return null
+        if (gateway.state() != ShizukuState.Granted) return null
         return shizuku.uninstallBlockListed()
     }
 
@@ -203,19 +246,23 @@ class AndroidDeviceControl(
     // A Device Owner needs none of this: its suspensions are held by fOCUS itself and survive a reboot.
 
     override fun startUnblockTimer(packages: Set<String>, remainingSeconds: Long): Boolean {
-        if (isOwner() || shizuku.state() != ShizukuState.Granted) return false
-        return shizuku.startUnblockTimer(packages, remainingSeconds)
+        if (isOwner() || gateway.state() != ShizukuState.Granted) return false
+        // Only the restrictions fOCUS added itself: what was there before the session stays.
+        val before = baseline.getStringSet("shell", null)
+        val ours = if (before == null) emptySet() else ShizukuShell.PROTECTION_KEYS - before
+        return shizuku.startUnblockTimer(packages, remainingSeconds, ours)
     }
 
     override fun cancelUnblockTimer(): Boolean {
         if (isOwner()) return true
         // Without a usable Shizuku the timer cannot be reached, so "nothing left" is not confirmed.
-        if (shizuku.state() != ShizukuState.Granted) return false
+        if (gateway.state() != ShizukuState.Granted) return false
         return shizuku.cancelUnblockTimer()
     }
 
-    override fun unblockTimerRunning(): Boolean {
-        if (isOwner() || shizuku.state() != ShizukuState.Granted) return false
+    override fun unblockTimerRunning(): Boolean? {
+        if (isOwner()) return false
+        if (gateway.state() != ShizukuState.Granted) return null
         return shizuku.unblockTimerRunning()
     }
 
@@ -235,13 +282,15 @@ class AndroidDeviceControl(
             } else {
                 // fOCUS itself must be allowed, or the activity could not enter Lock Task. Home stays
                 // reachable (so the allowed phone and emergency apps can be opened), and the power
-                // menu stays, so the person can always restart the device.
+                // menu stays, so the person can always restart the device. KEYGUARD keeps the lock
+                // screen: without it Lock Task switches the lock screen off.
                 manager.setLockTaskPackages(admin, (packages + app.packageName).toTypedArray())
                 manager.setLockTaskFeatures(
                     admin,
                     DevicePolicyManager.LOCK_TASK_FEATURE_HOME or
                         DevicePolicyManager.LOCK_TASK_FEATURE_SYSTEM_INFO or
-                        DevicePolicyManager.LOCK_TASK_FEATURE_GLOBAL_ACTIONS,
+                        DevicePolicyManager.LOCK_TASK_FEATURE_GLOBAL_ACTIONS or
+                        DevicePolicyManager.LOCK_TASK_FEATURE_KEYGUARD,
                 )
                 lockTask.request(true)
             }
@@ -255,51 +304,97 @@ class AndroidDeviceControl(
 
     override fun currentInterruption(): InterruptionSnapshot? {
         val manager = nm ?: return null
-        if (!manager.isNotificationPolicyAccessGranted) return null
-        val policy = manager.notificationPolicy
-        return InterruptionSnapshot(
-            filter = manager.currentInterruptionFilter,
-            categories = policy.priorityCategories,
-            callSenders = policy.priorityCallSenders,
-            messageSenders = policy.priorityMessageSenders,
-            visualEffects = policy.suppressedVisualEffects,
-            conversationSenders = if (Build.VERSION.SDK_INT >= 29) policy.priorityConversationSenders else 0,
+        return try {
+            if (!manager.isNotificationPolicyAccessGranted) return null
+            val policy = manager.notificationPolicy
+            InterruptionSnapshot(
+                filter = manager.currentInterruptionFilter,
+                categories = policy.priorityCategories,
+                callSenders = policy.priorityCallSenders,
+                messageSenders = policy.priorityMessageSenders,
+                visualEffects = policy.suppressedVisualEffects,
+                conversationSenders = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) policy.priorityConversationSenders else 0,
+            )
+        } catch (_: RuntimeException) {
+            null // access withdrawn between the check and the read, or a manufacturer difference
+        }
+    }
+
+    /**
+     * Android 15+ (for apps targeting it): the calls below no longer change the global state. They create,
+     * update and switch a rule that belongs to fOCUS, combined with the person's own settings.
+     */
+    override val silencingIsOwnRule: Boolean get() = Build.VERSION.SDK_INT >= ANDROID_15
+
+    override fun plannedInterruption(original: InterruptionSnapshot): InterruptionSnapshot {
+        // Calls from anyone (and repeat callers) must get through, and alarms must still ring.
+        var categories = NotificationManager.Policy.PRIORITY_CATEGORY_CALLS or
+            NotificationManager.Policy.PRIORITY_CATEGORY_REPEAT_CALLERS
+        if (Build.VERSION.SDK_INT >= 28) categories = categories or NotificationManager.Policy.PRIORITY_CATEGORY_ALARMS
+        return original.copy(
+            filter = NotificationManager.INTERRUPTION_FILTER_PRIORITY,
+            categories = categories,
+            callSenders = NotificationManager.Policy.PRIORITY_SENDERS_ANY,
         )
     }
 
     override fun silenceExceptCalls(): Boolean {
         val manager = nm ?: return false
-        if (!manager.isNotificationPolicyAccessGranted) return false
         val old = currentInterruption() ?: return false
-        // Calls from anyone (and repeat callers) must get through, and alarms must still ring.
-        var categories = NotificationManager.Policy.PRIORITY_CATEGORY_CALLS or
-            NotificationManager.Policy.PRIORITY_CATEGORY_REPEAT_CALLERS
-        if (Build.VERSION.SDK_INT >= 28) categories = categories or NotificationManager.Policy.PRIORITY_CATEGORY_ALARMS
-        manager.notificationPolicy = buildPolicy(categories, NotificationManager.Policy.PRIORITY_SENDERS_ANY, old.messageSenders, old.visualEffects, old.conversationSenders)
-        manager.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
-        return true
+        val target = plannedInterruption(old)
+        return try {
+            manager.notificationPolicy = buildPolicy(target)
+            manager.setInterruptionFilter(target.filter)
+            true
+        } catch (_: RuntimeException) {
+            false
+        }
     }
 
-    override fun isSilenced(): Boolean =
-        nm?.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_PRIORITY
-
-    override fun restoreInterruption(snapshot: InterruptionSnapshot): Boolean {
-        val manager = nm ?: return false
-        if (!manager.isNotificationPolicyAccessGranted) return false
-        // If the person turned Do Not Disturb off or changed it, that is their decision: leave it.
-        if (manager.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_PRIORITY) return true
-        manager.notificationPolicy = buildPolicy(
-            snapshot.categories, snapshot.callSenders, snapshot.messageSenders, snapshot.visualEffects, snapshot.conversationSenders,
-        )
-        manager.setInterruptionFilter(snapshot.filter)
-        return true
-    }
-
-    private fun buildPolicy(categories: Int, callSenders: Int, messageSenders: Int, visualEffects: Int, conversationSenders: Int): NotificationManager.Policy =
-        if (Build.VERSION.SDK_INT >= 29) {
-            NotificationManager.Policy(categories, callSenders, messageSenders, visualEffects, conversationSenders)
+    override fun isSilenced(): Boolean {
+        val filter = nm?.currentInterruptionFilter ?: return false
+        // With an own rule the system reports the strictest of all rules, which may be stricter than "priority".
+        return if (silencingIsOwnRule) {
+            filter != NotificationManager.INTERRUPTION_FILTER_ALL && filter != NotificationManager.INTERRUPTION_FILTER_UNKNOWN
         } else {
-            NotificationManager.Policy(categories, callSenders, messageSenders, visualEffects)
+            filter == NotificationManager.INTERRUPTION_FILTER_PRIORITY
+        }
+    }
+
+    override fun releaseOwnSilence(): Boolean {
+        if (!silencingIsOwnRule) return true
+        val manager = nm ?: return false
+        return try {
+            if (!manager.isNotificationPolicyAccessGranted) return false
+            // Switches off only the rule of fOCUS; the person's Do Not Disturb and other rules stay.
+            manager.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)
+            true
+        } catch (_: RuntimeException) {
+            false
+        }
+    }
+
+    override fun restoreInterruption(original: InterruptionSnapshot, applied: InterruptionSnapshot?): Boolean {
+        if (silencingIsOwnRule) return releaseOwnSilence()
+        val manager = nm ?: return false
+        val current = currentInterruption() ?: return false
+        val step = InterruptionRestore.plan(original, applied ?: plannedInterruption(original), current)
+        return try {
+            step.policy?.let { manager.notificationPolicy = buildPolicy(it) }
+            step.filter?.let { manager.setInterruptionFilter(it) }
+            true
+        } catch (_: RuntimeException) {
+            false
+        }
+    }
+
+    private fun buildPolicy(state: InterruptionSnapshot): NotificationManager.Policy =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            NotificationManager.Policy(
+                state.categories, state.callSenders, state.messageSenders, state.visualEffects, state.conversationSenders,
+            )
+        } else {
+            NotificationManager.Policy(state.categories, state.callSenders, state.messageSenders, state.visualEffects)
         }
 
     // ---- Ownership ----------------------------------------------------------------------
@@ -319,7 +414,7 @@ class AndroidDeviceControl(
 
     // ---- Changes ------------------------------------------------------------------------
 
-    override fun changes(): Flow<Unit> = merge(DeviceChangeBus.events, systemBroadcasts())
+    override fun changes(): Flow<Unit> = merge(DeviceChangeBus.events, systemBroadcasts(), roleChanges(app))
 
     private fun systemBroadcasts(): Flow<Unit> = callbackFlow {
         val receiver = object : BroadcastReceiver() {
@@ -352,5 +447,9 @@ class AndroidDeviceControl(
             Shizuku.removeBinderDeadListener(binderDead)
             Shizuku.removeRequestPermissionResultListener(permissionResult)
         }
+    }
+
+    private companion object {
+        const val ANDROID_15 = 35
     }
 }

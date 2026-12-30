@@ -60,7 +60,23 @@ class ProtectionPolicyTest {
     }
 
     @Test
-    fun shizukuApp_isNotProtected_soItCanBeBlockedLikeAnyOtherApp() {
-        assertEquals(null, classify("moe.shizuku.privileged.api"))
+    fun shizukuApp_isProtected_soItCanBeStartedAgain() {
+        assertEquals(ProtectionReason.Shizuku, classify("moe.shizuku.privileged.api"))
+    }
+
+    @Test
+    fun keyboardClockAndAllowedApps_areProtected_andOnlyTheFirstTwoAreEssential() {
+        val roles = ProtectedRoles(keyboard = setOf("com.kb"), clock = setOf("com.clock"), alwaysAllowed = setOf("com.pay"))
+        assertEquals(ProtectionReason.Keyboard, classify("com.kb", roles))
+        assertEquals(ProtectionReason.Clock, classify("com.clock", roles))
+        assertEquals(ProtectionReason.AlwaysAllowed, classify("com.pay", roles))
+        assertEquals(setOf("com.kb", "com.clock"), roles.essential)
+    }
+
+    @Test
+    fun enabledAccessibilityService_isProtectedAndEssential() {
+        val roles = ProtectedRoles(accessibility = setOf("com.reader"))
+        assertEquals(ProtectionReason.Accessibility, classify("com.reader", roles))
+        assertEquals(setOf("com.reader"), roles.essential)
     }
 }

@@ -13,6 +13,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import com.focus.app.R
 import com.focus.app.domain.FinishedSession
+import com.focus.app.domain.RecoveryReport
 import com.focus.app.domain.RunningSession
 import com.focus.app.domain.SessionOutcome
 import com.focus.app.domain.SessionState
@@ -34,6 +35,8 @@ import com.focus.app.ui.titleRes
 @Composable
 fun HomeScreen(
     state: SessionState,
+    recovery: RecoveryReport,
+    onRecoveryStatus: () -> Unit,
     remainingMillis: (RunningSession) -> Long,
     onNewSession: () -> Unit,
     onViewSession: () -> Unit,
@@ -58,10 +61,14 @@ fun HomeScreen(
                     TextAction(stringResource(R.string.home_dismiss), onDismiss)
                 }
             }
+            if (recovery.needsAttention) {
+                SecondaryButton(stringResource(R.string.status_title), onRecoveryStatus)
+            }
             SecondaryButton(stringResource(R.string.home_emergency), onEmergency)
             SecondaryButton(stringResource(R.string.settings_title), onSettings)
         },
     ) {
+        if (recovery.needsAttention) NoteText(stringResource(R.string.home_needs_recovery))
         when (state) {
             SessionState.Restoring -> NoteText(stringResource(R.string.home_loading))
             SessionState.Idle, SessionState.Configuring -> {
@@ -88,7 +95,8 @@ fun HomeScreen(
                     SessionOutcome.Interrupted -> R.string.home_status_interrupted
                     SessionOutcome.Failed -> R.string.home_status_failed
                 }
-                Headline(stringResource(headline))
+                // Never call it finished while the release is not confirmed.
+                Headline(stringResource(if (recovery.cleanup.pending) R.string.home_status_release_pending else headline))
                 FinishedDetails(state.result)
             }
         }

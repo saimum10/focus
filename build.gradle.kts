@@ -2,9 +2,19 @@
 // resolves the same versions from gradle/libs.versions.toml.
 //
 // AGP 9 has built-in Kotlin: do NOT add org.jetbrains.kotlin.android.
-// KSP (2.3.1 or newer is required for AGP 9 built-in Kotlin) runs Room's compiler.
-// The Compose compiler plugin below is pinned to the same Kotlin version that
-// AGP 9.2 itself depends on, so no Kotlin override is needed.
+// AGP 9.0-9.5 bring Kotlin Gradle plugin 2.2.10 with them. The buildscript classpath below is the
+// documented way to use a newer one; it must stay equal to the Compose compiler plugin version.
+// Versions that belong together (see README, "Versions"): AGP, Gradle (wrapper), Kotlin, KSP, compileSdk.
+buildscript {
+    repositories {
+        google()
+        mavenCentral()
+    }
+    dependencies {
+        classpath(libs.kotlin.gradle.plugin)
+    }
+}
+
 plugins {
     alias(libs.plugins.android.application) apply false
     alias(libs.plugins.kotlin.compose) apply false

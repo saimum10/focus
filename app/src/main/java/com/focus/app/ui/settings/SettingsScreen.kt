@@ -1,7 +1,13 @@
 package com.focus.app.ui.settings
 
 import android.content.pm.PackageManager
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -23,6 +29,10 @@ fun SettingsScreen(
     onOpenEmergency: () -> Unit,
     onOpenTrusted: () -> Unit,
     onOpenAudit: () -> Unit,
+    onOpenRecoveryStatus: () -> Unit,
+    onOpenAllowed: () -> Unit,
+    protectionEnabled: Boolean,
+    onToggleProtection: () -> Unit,
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -33,6 +43,22 @@ fun SettingsScreen(
             null
         }
         info?.versionName ?: "—"
+    }
+    var confirming by remember { mutableStateOf(false) }
+    if (confirming) {
+        AlertDialog(
+            onDismissRequest = { confirming = false },
+            title = { Text(stringResource(R.string.session_protect_title)) },
+            text = { Text(stringResource(R.string.session_protect_confirm)) },
+            confirmButton = {
+                TextButton(onClick = { confirming = false; onToggleProtection() }) {
+                    Text(stringResource(R.string.session_protect_enable))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirming = false }) { Text(stringResource(R.string.session_protect_cancel)) }
+            },
+        )
     }
     FocusScreen(title = stringResource(R.string.settings_title), onBack = onBack) {
         SectionLabel(stringResource(R.string.settings_activity))
@@ -46,8 +72,18 @@ fun SettingsScreen(
         NavRow(stringResource(R.string.trusted_title), stringResource(R.string.settings_trusted_sub), onOpenTrusted)
         Hairline()
         NavRow(stringResource(R.string.audit_title), stringResource(R.string.settings_audit_sub), onOpenAudit)
+        Hairline()
+        NavRow(stringResource(R.string.status_title), stringResource(R.string.settings_status_sub), onOpenRecoveryStatus)
 
         SectionLabel(stringResource(R.string.settings_setup))
+        NavRow(
+            stringResource(R.string.session_protect_title),
+            stringResource(if (protectionEnabled) R.string.session_protect_on else R.string.session_protect_off),
+            { if (protectionEnabled) onToggleProtection() else confirming = true },
+        )
+        Hairline()
+        NavRow(stringResource(R.string.allowed_title), stringResource(R.string.settings_allowed_sub), onOpenAllowed)
+        Hairline()
         NavRow(stringResource(R.string.guide_title), stringResource(R.string.settings_guide_sub), onOpenGuide)
         Hairline()
         NavRow(stringResource(R.string.settings_intro), stringResource(R.string.settings_intro_sub), onOpenIntro)

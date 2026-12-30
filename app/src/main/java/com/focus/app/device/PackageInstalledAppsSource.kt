@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
 import android.net.Uri
 import android.os.Build
+import android.provider.AlarmClock
 import android.provider.Settings
 import android.telecom.TelecomManager
 import com.focus.app.domain.DiscoveredApp
@@ -20,6 +21,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.withContext
 
 /**
@@ -29,12 +31,16 @@ import kotlinx.coroutines.withContext
  *
  * Only the current user profile is covered; apps in a work or private profile are not listed.
  */
-class PackageInstalledAppsSource(context: Context) : InstalledAppsSource {
+class PackageInstalledAppsSource(
+    context: Context,
+    /** The person's "Always allowed" list, read on every load. */
+    private val alwaysAllowed: suspend () -> Set<String> = { emptySet() },
+) : InstalledAppsSource {
     private val appContext = context.applicationContext
     private val packageManager: PackageManager = appContext.packageManager
 
     override suspend fun loadApps(): List<DiscoveredApp> = withContext(Dispatchers.IO) {
-        val roles = detectRoles()
+        val roles = detectRoles().copy(alwaysAllowed = alwaysAllowed())
         val own = appContext.packageName
         val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         queryActivities(launcherIntent)
@@ -50,7 +56,11 @@ class PackageInstalledAppsSource(context: Context) : InstalledAppsSource {
             }
     }
 
-    override fun changes(): Flow<Unit> = callbackFlow {
+    override suspend fun essentialPackages(): Set<String> = withContext(Dispatchers.IO) { detectRoles().essential }
+
+    override fun changes(): Flow<Unit> = merge(packageChanges(), roleChanges(appContext))
+
+    private fun packageChanges(): Flow<Unit> = callbackFlow {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
                 trySend(Unit)
@@ -79,12 +89,18 @@ class PackageInstalledAppsSource(context: Context) : InstalledAppsSource {
 
         // Default dialer, plus system apps that handle dialing (the stock dialer stays
         // protected even if a third-party dialer is the default).
+        // The current default keyboard ("package/service"), and the system's own clock app(s).
+        val keyboard = Settings.Secure
+            .getString(appContext.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
+            ?.substringBefore('/')
+        val clock = listOf(Intent(AlarmClock.ACTION_SHOW_ALARMS), Intent(AlarmClock.ACTION_SET_ALARM))
+            .flatMap { queryActivities(it) }
+            .systemPackageNames()
+
         val dialIntents = listOf(Intent(Intent.ACTION_DIAL), Intent(Intent.ACTION_DIAL, Uri.parse("tel:")))
         val systemDialers = dialIntents
             .flatMap { queryActivities(it) }
-            .mapNotNull { it.activityInfo?.applicationInfo }
-            .filter { (it.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0 }
-            .mapTo(HashSet()) { it.packageName }
+            .systemPackageNames()
         val defaultDialer = appContext.getSystemService(TelecomManager::class.java)?.defaultDialerPackage
 
         return ProtectedRoles(
@@ -92,6 +108,11 @@ class PackageInstalledAppsSource(context: Context) : InstalledAppsSource {
             phone = systemDialers + setOfNotNull(defaultDialer),
             emergency = emergency,
             settings = settings,
+            keyboard = setOfNotNull(keyboard),
+            clock = clock,
+            accessibility = Settings.Secure
+                .getString(appContext.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
+                ?.split(':')?.map { it.substringBefore('/') }?.filterTo(HashSet()) { it.isNotEmpty() }.orEmpty(),
         )
     }
 
@@ -102,6 +123,11 @@ class PackageInstalledAppsSource(context: Context) : InstalledAppsSource {
             @Suppress("DEPRECATION")
             packageManager.queryIntentActivities(intent, 0)
         }
+
+    private fun List<ResolveInfo>.systemPackageNames(): Set<String> =
+        mapNotNull { it.activityInfo?.applicationInfo }
+            .filter { (it.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0 }
+            .mapTo(HashSet()) { it.packageName }
 
     private fun List<ResolveInfo>.packageNames(): Set<String> =
         mapNotNullTo(HashSet()) { it.activityInfo?.packageName }

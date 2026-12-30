@@ -12,6 +12,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -22,6 +23,7 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -60,6 +62,7 @@ class AppSelectionViewModel(
     private val retryTrigger = MutableStateFlow(0)
     private val saveFailed = MutableStateFlow(false)
     private var generation = 0
+    private val refreshRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
     @Volatile
     private var knownSelectable: Set<String> = emptySet()
@@ -76,7 +79,7 @@ class AppSelectionViewModel(
             emitAll(
                 flow {
                     emit(Unit)
-                    emitAll(source.changes().debounce(REFRESH_DEBOUNCE_MS))
+                    emitAll(merge(source.changes().debounce(REFRESH_DEBOUNCE_MS), refreshRequests))
                 }.mapLatest { load() },
             )
         }
@@ -118,6 +121,11 @@ class AppSelectionViewModel(
 
     fun retry() {
         retryTrigger.value += 1
+    }
+
+    /** Reloads without showing "loading": a role may have changed while the person was in system settings. */
+    fun refresh() {
+        refreshRequests.tryEmit(Unit)
     }
 
     private suspend fun load(): Catalog {

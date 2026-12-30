@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.focus.app.domain.AppSelectionRepository
 import com.focus.app.domain.FocusMode
 import com.focus.app.domain.OnboardingRepository
+import com.focus.app.domain.RecoveryReport
 import com.focus.app.domain.RunningSession
 import com.focus.app.domain.SessionController
 import com.focus.app.domain.SessionDraft
@@ -33,6 +34,25 @@ class AppViewModel(
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     val sessionState: StateFlow<SessionState> = sessions.state
+
+    val recovery: StateFlow<RecoveryReport> = sessions.recovery
+
+    private val _releaseFailed = MutableStateFlow(false)
+
+    /** True after a manual release that could not be confirmed. */
+    val releaseFailed: StateFlow<Boolean> = _releaseFailed
+
+    fun releaseManually() {
+        viewModelScope.launch {
+            _releaseFailed.value = try {
+                !sessions.releaseManually()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                true
+            }
+        }
+    }
 
     fun remainingMillis(session: RunningSession): Long = sessions.remainingMillis(session)
 

@@ -17,6 +17,9 @@ import kotlinx.coroutines.flow.map
 // Its own file, separate from the onboarding flag: one DataStore instance per file.
 private val Context.appSelectionStore: DataStore<Preferences> by preferencesDataStore(name = "app_selection")
 
+// The "Always allowed" list: the same kind of data, kept apart from the apps to restrict.
+private val Context.alwaysAllowedStore: DataStore<Preferences> by preferencesDataStore(name = "always_allowed")
+
 /**
  * Local-only storage of the chosen package names. A small string set is all this phase
  * needs, so no database is added; Room arrives with session history in Phase 4.
@@ -53,7 +56,9 @@ class DataStoreAppSelectionRepository(private val store: DataStore<Preferences>)
         if (value.isEmpty()) prefs.remove(KEY_SELECTED) else prefs[KEY_SELECTED] = value
     }
 
-    private companion object {
-        val KEY_SELECTED = stringSetPreferencesKey("selected_packages")
+    companion object {
+        fun alwaysAllowed(context: Context) = DataStoreAppSelectionRepository(context.applicationContext.alwaysAllowedStore)
+
+        private val KEY_SELECTED = stringSetPreferencesKey("selected_packages")
     }
 }

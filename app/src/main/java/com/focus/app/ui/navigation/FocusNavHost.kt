@@ -1,5 +1,6 @@
 package com.focus.app.ui.navigation
 
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -9,6 +10,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -18,6 +20,8 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import com.focus.app.R
+import com.focus.app.domain.AllowedCandidatesSource
 import com.focus.app.domain.FocusMode
 import com.focus.app.domain.ModeSupport
 import com.focus.app.domain.RecoveryController
@@ -28,6 +32,8 @@ import com.focus.app.ui.active.ActiveSessionScreen
 import com.focus.app.ui.FocusDependencies
 import com.focus.app.ui.apps.AppSelectionScreen
 import com.focus.app.ui.apps.AppSelectionViewModel
+import com.focus.app.ui.components.FocusScreen
+import com.focus.app.ui.components.NoteText
 import com.focus.app.ui.confirm.ConfirmScreen
 import com.focus.app.ui.duration.DurationScreen
 import com.focus.app.ui.emergency.EmergencyScreen
@@ -38,6 +44,7 @@ import com.focus.app.ui.mode.ModeScreen
 import com.focus.app.ui.onboarding.OnboardingScreen
 import com.focus.app.ui.recovery.AuditScreen
 import com.focus.app.ui.recovery.RecoveryScreen
+import com.focus.app.ui.recovery.RecoveryStatusScreen
 import com.focus.app.ui.recovery.TrustedPersonScreen
 import com.focus.app.ui.schedule.ScheduleScreen
 import com.focus.app.ui.settings.SettingsScreen
@@ -60,6 +67,7 @@ object FocusRoutes {
     const val HOME = "home"
     const val MODE = "mode"
     const val APPS = "apps"
+    const val ALLOWED = "allowed"
     const val DURATION = "duration"
     const val SCHEDULE = "schedule"
     const val CONFIRM = "confirm"
@@ -70,6 +78,7 @@ object FocusRoutes {
     const val STATS = "stats"
     const val EMERGENCY = "emergency"
     const val RECOVERY = "recovery"
+    const val STATUS = "recovery_status"
     const val TRUSTED = "trusted"
     const val AUDIT = "audit"
 }
@@ -129,10 +138,13 @@ fun FocusNavHost(
 
         composable(FocusRoutes.HOME) {
             val state by appViewModel.sessionState.collectAsStateWithLifecycle()
+            val report by appViewModel.recovery.collectAsStateWithLifecycle()
             // Coming back here from the setup flow ends the "configuring" state.
             LaunchedEffect(Unit) { appViewModel.cancelConfiguring() }
             HomeScreen(
                 state = state,
+                recovery = report,
+                onRecoveryStatus = { navController.navigate(FocusRoutes.STATUS) },
                 remainingMillis = appViewModel::remainingMillis,
                 onNewSession = {
                     draftViewModel.reset()
@@ -172,6 +184,10 @@ fun FocusNavHost(
                     }
                 },
             )
+            LifecycleResumeEffect(appsViewModel) {
+                appsViewModel.refresh()
+                onPauseOrDispose { }
+            }
             val state by appsViewModel.uiState.collectAsStateWithLifecycle()
             val query by appsViewModel.query.collectAsStateWithLifecycle()
             AppSelectionScreen(
@@ -185,6 +201,49 @@ fun FocusNavHost(
                 onContinue = { navController.navigate(FocusRoutes.DURATION) },
                 onBack = back,
             )
+        }
+
+        composable(FocusRoutes.ALLOWED) {
+            val session by appViewModel.sessionState.collectAsStateWithLifecycle()
+            // Never editable during a session: allowing an app would be a way around it.
+            if (!session.allowsNewSession) {
+                FocusScreen(title = stringResource(R.string.allowed_title), onBack = back) {
+                    NoteText(stringResource(R.string.allowed_locked))
+                }
+            } else {
+                val allowedViewModel: AppSelectionViewModel = viewModel(
+                    factory = viewModelFactory {
+                        initializer {
+                            AppSelectionViewModel(
+                                AllowedCandidatesSource(dependencies.installedApps),
+                                dependencies.appIcons,
+                                dependencies.alwaysAllowed,
+                            )
+                        }
+                    },
+                )
+                LifecycleResumeEffect(allowedViewModel) {
+                    allowedViewModel.refresh()
+                    onPauseOrDispose { }
+                }
+                val state by allowedViewModel.uiState.collectAsStateWithLifecycle()
+                val query by allowedViewModel.query.collectAsStateWithLifecycle()
+                AppSelectionScreen(
+                    state = state,
+                    query = query,
+                    iconSource = dependencies.appIcons,
+                    onQueryChange = allowedViewModel::setQuery,
+                    onToggle = allowedViewModel::setSelected,
+                    onClear = allowedViewModel::clearSelection,
+                    onRetry = allowedViewModel::retry,
+                    onContinue = back,
+                    onBack = back,
+                    title = stringResource(R.string.allowed_title),
+                    actionLabel = stringResource(R.string.allowed_done),
+                    requireSelection = false,
+                    note = stringResource(R.string.allowed_note),
+                )
+            }
         }
 
         composable(FocusRoutes.DURATION) {
@@ -265,14 +324,22 @@ fun FocusNavHost(
         }
 
         composable(FocusRoutes.SETTINGS) {
+            var protection by remember { mutableStateOf(dependencies.management.sessionProtection) }
             SettingsScreen(
+                protectionEnabled = protection,
+                onToggleProtection = {
+                    dependencies.management.sessionProtection = !protection
+                    protection = dependencies.management.sessionProtection
+                },
                 onOpenGuide = { navController.navigate(FocusRoutes.GUIDE) },
                 onOpenIntro = { navController.navigate(FocusRoutes.ONBOARDING) },
                 onOpenHistory = { navController.navigate(FocusRoutes.HISTORY) },
                 onOpenStats = { navController.navigate(FocusRoutes.STATS) },
                 onOpenEmergency = { navController.navigate(FocusRoutes.EMERGENCY) },
                 onOpenTrusted = { navController.navigate(FocusRoutes.TRUSTED) },
+                onOpenAllowed = { navController.navigate(FocusRoutes.ALLOWED) },
                 onOpenAudit = { navController.navigate(FocusRoutes.AUDIT) },
+                onOpenRecoveryStatus = { navController.navigate(FocusRoutes.STATUS) },
                 onBack = back,
             )
         }
@@ -343,6 +410,26 @@ fun FocusNavHost(
                 // No running session (it ended, or never was): back to the dashboard, which shows the result.
                 LaunchedEffect(Unit) { navController.popBackStack(FocusRoutes.HOME, inclusive = false) }
             }
+        }
+
+        composable(FocusRoutes.STATUS) {
+            val state by appViewModel.sessionState.collectAsStateWithLifecycle()
+            val report by appViewModel.recovery.collectAsStateWithLifecycle()
+            val status by dependencies.management.status.collectAsStateWithLifecycle()
+            val releaseFailed by appViewModel.releaseFailed.collectAsStateWithLifecycle()
+            LaunchedEffect(Unit) { appViewModel.reconcile() }
+            val level = remember(report, state) { dependencies.management.capabilities().level }
+            RecoveryStatusScreen(
+                state = state,
+                report = report,
+                status = status,
+                level = level,
+                releaseFailed = releaseFailed,
+                onRetry = appViewModel::reconcile,
+                onReleaseManually = appViewModel::releaseManually,
+                onEmergency = { navController.navigate(FocusRoutes.EMERGENCY) },
+                onBack = back,
+            )
         }
 
         composable(FocusRoutes.TRUSTED) {

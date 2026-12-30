@@ -15,8 +15,8 @@ import java.util.Properties
 /**
  * Text form of a [SessionState] for DataStore. Plain `key=value` lines via
  * `java.util.Properties` (escaping included), so it needs no extra library and runs in
- * plain JVM tests. [decode] returns null for anything unreadable; the engine then
- * starts from Idle, which is the safe direction (nothing stays restricted).
+ * plain JVM tests. [decode] returns null for anything unreadable; the store then
+ * keeps a copy and reports the state as unreadable (it is not treated as Idle).
  *
  * In-memory-only states (Restoring, Configuring) are stored as Idle.
  */

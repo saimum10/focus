@@ -9,11 +9,20 @@ data class ProtectedRoles(
     val phone: Set<String> = emptySet(),
     val emergency: Set<String> = emptySet(),
     val settings: Set<String> = emptySet(),
-)
+    val keyboard: Set<String> = emptySet(),
+    val clock: Set<String> = emptySet(),
+    val accessibility: Set<String> = emptySet(),
+    /** Chosen by the person, not detected. */
+    val alwaysAllowed: Set<String> = emptySet(),
+) {
+    /** Everything the device needs to stay usable, without the person's own choices. */
+    val essential: Set<String> get() = launchers + phone + emergency + settings + keyboard + clock + accessibility
+}
 
 /**
  * Decides which apps can never be restricted: fOCUS itself, emergency functions, the
- * phone, the home screen, settings and core system components. Role detection on the
+ * phone, the home screen, settings, keyboard, clock, core system components and the
+ * apps the person put on the "Always allowed" list. Role detection on the
  * device is the primary signal; the small AOSP list is only a fallback because
  * manufacturers rename packages.
  */
@@ -26,9 +35,8 @@ object ProtectionPolicy {
         "com.android.phone" to ProtectionReason.Phone,
         "com.android.server.telecom" to ProtectionReason.Phone,
         "com.android.emergency" to ProtectionReason.Emergency,
-        // The Shizuku manager is deliberately NOT protected: it can be blocked like any other app (the
-        // Shizuku service keeps running, it is a separate shell process). Risk: if Shizuku stops during
-        // a session (restart), the manager cannot be opened to start it again; see README.
+        // Protected: once Shizuku stops, its manager must still open to start it again.
+        SHIZUKU_PACKAGE to ProtectionReason.Shizuku,
     )
 
     fun classify(packageName: String, ownPackage: String, roles: ProtectedRoles): ProtectionReason? = when {
@@ -37,6 +45,10 @@ object ProtectionPolicy {
         packageName in roles.phone -> ProtectionReason.Phone
         packageName in roles.launchers -> ProtectionReason.Launcher
         packageName in roles.settings -> ProtectionReason.Settings
+        packageName in roles.keyboard -> ProtectionReason.Keyboard
+        packageName in roles.clock -> ProtectionReason.Clock
+        packageName in roles.accessibility -> ProtectionReason.Accessibility
         else -> aospBaseline[packageName]
+            ?: ProtectionReason.AlwaysAllowed.takeIf { packageName in roles.alwaysAllowed }
     }
 }

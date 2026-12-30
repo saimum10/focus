@@ -4,6 +4,12 @@ import kotlinx.coroutines.flow.Flow
 
 /** Why an app can never be restricted. Each value maps to one user-facing explanation. */
 enum class ProtectionReason {
+    /** The Shizuku manager: needed to restart Shizuku and release apps. */
+    Shizuku,
+
+    /** An enabled accessibility service. */
+    Accessibility,
+
     /** fOCUS itself. */
     ThisApp,
 
@@ -21,6 +27,15 @@ enum class ProtectionReason {
 
     /** Other essential system component. */
     SystemCore,
+
+    /** The default keyboard: needed to type, also the trusted person's PIN. */
+    Keyboard,
+
+    /** A system clock app: alarms must keep ringing. */
+    Clock,
+
+    /** The person put it on the "Always allowed" list. */
+    AlwaysAllowed,
 }
 
 /** An installed app that has a launcher entry. [protection] is non-null if it can never be restricted. */
@@ -50,6 +65,12 @@ interface InstalledAppsSource {
      * while collected, so collect it only while the list is on screen.
      */
     fun changes(): Flow<Unit>
+
+    /**
+     * Packages that play an essential role (home, phone, emergency, settings, keyboard, clock), also
+     * those without a launcher entry, which [loadApps] does not list. Lock Task must allow them.
+     */
+    suspend fun essentialPackages(): Set<String> = emptySet()
 }
 
 /** Loads app icons on demand (implemented in `device`). */

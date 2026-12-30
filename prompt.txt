@@ -1,76 +1,428 @@
-﻿# fOCUS — Android Focus & Device Restriction App
+PROJECT: fOCUS — DEVICE OWNER FIRST, RELIABILITY, RECOVERY & FEATURE UPGRADE
 
-Package: com.focus.app | Kotlin, Jetpack Compose (Material 3), MVVM + clean layers (ui / domain / data / device / session / recovery).
+============================================================
+MASTER INSTRUCTION — READ BEFORE STARTING ANY PHASE
+============================================================
 
-# GLOBAL RULES (apply to EVERY phase — re-read before starting each phase)
+মূল লক্ষ্য — Device Owner First:
+1. fOCUS-কে মূলত Android Device Owner (প্রকৃত Device Policy Controller / DPC) হিসেবে নির্ভরযোগ্যভাবে চালানো। Device Owner backend হবে primary ও default enforcement backend।
+2. Session start, expiry, process death, app update, reboot এবং partial failure—সব অবস্থায় Device Owner-এর মাধ্যমে প্রয়োগ করা app suspension/restriction সঠিকভাবে recover ও release করা।
+3. `DevicePolicyManager`-এর supported Device Owner API ব্যবহার করে selected-app restriction, protected-app policy, verification এবং rollback/recovery নির্ভরযোগ্য করা।
+4. Shizuku-কে optional secondary/compatibility backend হিসেবে রাখা হবে; Device Owner implementation বা testing-এর বিকল্প হিসেবে নয়। Device Owner active থাকলে স্বয়ংক্রিয়ভাবে Shizuku-তে fallback করা যাবে না।
+5. Build, CI, tests ও Android compatibility নির্ভরযোগ্য করা; তারপর existing UI/feature উন্নত করা এবং নতুন feature যোগ করা।
+6. যা যা বানানো আছে সেগুলা টেস্ট করা লাগবে না তুমি যেগুলা বানাবে সেগুলার ভিতর যা যা টেস্ট করা যায় তোমার ওইখানে সেগুলা করিও যেগুলা যায় না সেগুলা দরকার নাই । 
 
-## Workflow
-1. Session start: read prompt.txt, continue from the first incomplete phase. Don't redo or overwrite working code.
-2. Before each phase: study how established open-source apps solve that phase's problem (search GitHub/F-Droid: app blockers, parental control, kiosk/Device Owner apps, e.g. TimeLimit, Test DPC). Learn their mechanisms, APIs, permissions and limits.
-3. Read files before editing them. Don't assume APIs, files or dependencies. Use stable, mutually compatible Gradle/AGP/Kotlin/Compose versions; no major upgrades later without a real need.
-4. Phase end (Phases 01–07): give a short summary (files changed, what is implemented, what is still untested), then STOP and wait for my approval. Do NOT run GitHub Actions or build/publish APKs in these phases. All building, test runs, CI runs and device testing happen once, in Phase 08. Any "test" item inside a phase means: write the test code now, run it in Phase 08.
-5. Never claim unverified work. No fake/placeholder implementations or critical TODOs. If a restriction can't be enforced, show it as "unsupported" and implement the safest alternative.
+PRIMARY DEPLOYMENT MODEL — DEVICE OWNER FIRST (সব Phase-এ এই নীতি মানতে হবে)
+- প্রধান ব্যবহারক্ষেত্র: ব্যবহারকারী নিজের/অনুমোদিত Android device-এ fOCUS-কে Device Owner হিসেবে provision করবে। তাই architecture, UX, test plan, documentation , ui ও acceptance criteria—সবকিছুর কেন্দ্র হবে Device Owner path।
+- প্রথমে যাচাই করবে app প্রকৃত Device Owner কি না (শুধু Device Admin enabled হলেই Device Owner নয়)। `DevicePolicyManager.isDeviceOwnerApp()` ও উপযুক্ত admin component/state check ব্যবহার করবে। Device Owner না হলে UI-তে “Device Owner not configured” দেখাবে; সক্রিয় Device Owner mode বলে দাবি করবে না।
+- App নিজে থেকে নিজের Device Owner privilege grant করতে পারবে—এমন ভুয়া flow বানাবে না। Device Owner provisioning Android-এর supported managed-provisioning/setup process দিয়ে হয়। Development/testing-এর জন্য ADB provisioning নির্দেশনা থাকতে পারে; production onboarding-এ supported provisioning method ও device-specific limitation বোঝাবে। Device Owner provisioning-এর আগে factory reset/নতুন device setup লাগতে পারে—যেখানে প্রযোজ্য, data-loss risk পরিষ্কারভাবে জানাবে।
+- `DevicePolicyManager`-এর supported API-ই primary enforcement source হবে। Package suspend/unsuspend-এর জন্য `setPackagesSuspended()` ও উপযুক্ত read-back verification (যেমন `PackageManager`/DPM-এ supported state query) ব্যবহারযোগ্য কি না API level অনুযায়ী যাচাই করবে। API return-এর failed package list/partial result উপেক্ষা করবে না।
+ `DISALLOW_UNINSTALL_APPS`, `DISALLOW_APPS_CONTROL` বা অন্য global restriction core app-blocking-এর বিকল্প নয়; এগুলো ব্যবহার করলে আলাদা opt-in, exact impact explanation, provenance tracking ও tested cleanup বাধ্যতামূলক।
+- Device Owner mode-এর capability matrix Android API level ও OEM অনুযায়ী তৈরি করবে। কোন package suspend করা যায় না, কোন API unavailable, কোন action permission/role-এর কারণে ব্যর্থ—এসব actual result থেকে দেখাবে। 
+- Device Owner active থাকলে primary session enforcement অবশ্যই Device Owner backend দিয়ে হবে। DO API failure হলে status হবে `EnforcementFailed`/`RecoveryRequired`; অনুমতি ছাড়া Shizuku বা অন্য backend দিয়ে silently একই কাজ চালিয়ে যাবে না। User স্পষ্টভাবে fallback select করলে তবেই optional backend ব্যবহৃত হবে।
+- Device Owner removal, admin transfer, provisioning reset বা device-wide policy পরিবর্তন কখনো background-এ/গোপনে করবে না। User-visible explanation ও explicit confirmation ছাড়া এগুলো ঘটবে না।
 
-## Safety & platform limits
-- Never block emergency calling/info or system recovery. No hidden, deceptive, irreversible or bricking behavior. Never leave the device permanently inaccessible.
-- Two deployment modes, separated behind capability interfaces:
-  a) Regular device: normal-app APIs only; state limitations clearly.
-  b) Device Owner / managed device (lock mode C): only when properly provisioned (initial setup/factory reset). Document it. No privilege escalation. Use DevicePolicyManager / Lock Task only when available.
-- A normal app can't stop force-stop, uninstall, reboot, safe mode; call handling varies by OS/OEM. State this; never promise an unbreakable lock.
-- UsageStatsManager alone can't block apps. No fragile overlays as enforcement. Detect and show the capability level.
-- AccessibilityService only if unavoidable: opt-in, narrow, policy-compliant.
-- Minimum permissions, each explained in-app. Local processing/storage only. No unnecessary personal data. No secrets in logs/notifications.
-- Never restrict fOCUS itself, essential system apps/UI, or emergency functions.
+গুরুত্বপূর্ণ: project-এ ইতিমধ্যে session engine, app selection, schedule, history/statistics, trusted-person recovery, Device Owner/Shizuku support, audit log, tests এবং CI-এর কিছু implementation আছে। কোনো feature নতুন করে বানানোর আগে existing implementation খুঁজে বের করবে। একই feature-এর duplicate implementation তৈরি করবে না। 
+GLOBAL RULES — সব Phase-এ বাধ্যতামূলক
 
-## Product config
-- Duration: presets 15m, 30m, 45m, 1h, 2h, 3h, 6h, 12h, 24h + custom. Validate limits; show exact end time before start.
-- Modes (only as far as the deployment mode really supports): Selected Apps, Full Focus, Call Only, Scheduled Focus.
-- Recovery (C): emergency access + trusted-person recovery. No ordinary early-unlock button. Trusted person is explicitly configured, visible, documented; nobody contacted secretly. Explain what recovery can/can't override. Rate-limit abuse without blocking real emergencies. Local audit log, minimal data.
+A. Existing codebase সংরক্ষণ
+- কাজ শুরুর আগে পুরো project structure, relevant source files, Gradle configuration, manifest, tests এবং documentation inspect করবে।
+- কোনো file না দেখে implementation plan করবে না। আগের review বা এই prompt-এর কোনো সম্ভাব্য issue-কে অন্ধভাবে সত্য ধরে নেবে না; actual code দিয়ে যাচাই করবে।
+- Existing architecture-এর dependency rule বজায় রাখবে: `domain` Android-independent থাকবে; `data`, `device`, `session`, `recovery` domain-এর ওপর নির্ভর করবে; `ui` implementation layer-কে সরাসরি access করবে না।
+- অপ্রয়োজনীয় dependency, library, abstraction বা বড় rewrite এড়াবে।
+- Existing app name `fOCUS`, package `com.focus.app`, user data, database schema ও app behavior অকারণে বদলাবে না। Database change হলে Room migration লিখবে; destructive migration ব্যবহার করবে না।
+- User-এর existing selection, session history, recovery configuration বা audit data নষ্ট করবে না।
 
-## Design
-Calm, lightweight, hand-crafted native UI, dark + light. Avoid: excess cards, gradients, neon, heavy shadows, decorative art/icons, clutter, extra confirmation screens, fake data/stats. Accessible contrast, scalable text, system insets, responsive.
-Dark: bg #111311, surface #1B1E1B, primary #C7E88B, text #F2F3EC, secondary #969C91.
-Light: bg #F5F6F0, surface #FFFFFF, primary #536D36, text #20241E, secondary #747B70.
+B. Safety, consent ও user control
+- কোনো privilege escalation, exploit, root bypass, hidden persistence, covert control বা user-এর অজান্তে device restriction চালু করা যাবে না।
+- Device Owner setup/provisioning, ক্ষমতা, সীমাবদ্ধতা, সম্ভাব্য factory-reset/data-loss requirement এবং removal path activation-এর আগে বোঝাতে হবে। Provisioning user-এর স্পষ্ট action ও Android-supported flow ছাড়া করবে না। Device Admin permission-কে Device Owner হিসেবে দেখাবে না।
+- Device Owner হলো primary backend। Per-app focus blocking-এর জন্য supported package suspension API আগে বিবেচনা করবে। Shizuku-এর `no_uninstall_apps` / `no_control_apps` এবং Device Owner-এর global user restriction কোনো per-app block নয়; এগুলো অন্য app ও system Settings-কে প্রভাবিত করতে পারে। Core focus-এর জন্য এগুলো ব্যবহার করবে না। প্রয়োজন হলে আলাদা opt-in, exact impact explanation, visible status, provenance tracking এবং tested cleanup ছাড়া enable করবে না। Safe default global restriction OFF।
+- Emergency calling, emergency information, lock screen, system recovery, power menu এবং প্রয়োজনীয় system components কখনো block করবে না। fOCUS নিজেকেও ভুল করে suspend করবে না।
+- Focus শেষ হওয়ার পর restriction indefinite অবস্থায় ফেলে রাখা যাবে না। Release নিশ্চিত না হলে state হবে `RecoveryPending`/`Recovery Required`; “Completed” বা “Unlocked” বলে ভুল status দেখাবে না।
+- Emergency/recovery পথ visible ও documented থাকবে। Trusted-person recovery optional এবং explicit setup-নির্ভর হবে; কাউকে গোপনে যুক্ত করা যাবে না। Recovery system যেন user-কে device-এ স্থায়ীভাবে আটকে না ফেলে।
+- কোনো restriction backend unavailable হলে app unsupported/failed/unknown দেখাবে; সফল হয়েছে বলে দাবি করবে না।
 
-## Quality
-- Minimal, justified dependencies. Stack: Room, DataStore, Coroutines/Flow, WorkManager.
-- Real local data only; empty states for new users.
-- Meaningful error handling; no hardcoded secrets.
-- Unit tests: session state, duration math, recovery decisions, app-selection persistence. UI tests where practical.
-- Keep README current.
+C. Engineering process
+- Phase-গুলো ক্রমানুসারে করবে। এক Phase শেষ না করে পরের Phase শুরু করবে না। প্রতিটি Phase-এ inspect → plan → implement → test → output।
+- একবারে শুধু বর্তমান Phase-এর scope-এ কাজ করবে। Future phase-এর কাজ আগেভাগে ঢুকিয়ে দেবে না, তবে architecture যেন পরে যুক্ত করা যায় তা নিশ্চিত করবে।
+- কোনো test/build/device verification চালাতে না পারলে স্পষ্টভাবে বলবে কেন; কখনো fake/passing result বানাবে না।
+- প্রতিটি Phase শেষে changed files, মূল পরিবর্তন, tests/build results, known limitations রিপোর্ট করবে ও প্রাসঙ্গিক README আপডেট করবে।
+- কোনো destructive operation, signing key, secret, user data deletion, Device Owner removal বা device-wide restriction change-এর আগে সতর্কতা ও explicit user action প্রয়োজন হবে।
+- Code compile-safe, null-safe, thread-safe এবং lifecycle-aware হতে হবে। Blocking shell/process কাজ main thread-এ চালাবে না।
+- Shell command তৈরি হলে package name validate ও safely quote করবে; user-provided arbitrary shell text execute করবে না। Process timeout, output limit, exit code এবং cancellation handle করবে।
 
-## CI — exactly 10 APKs (write the workflow in Phase 01, keep it current in any phase that touches build, run it only in Phase 08)
-GitHub Actions builds 5 debug + 5 release, one per ABI, as 10 separate named artifacts:
-fOCUS-{debug|release}-{arm64-v8a|armeabi-v7a|x86|x86_64|universal}.apk
-- Real ABI splits; each APK contains only its ABI., no renamed copies. Verify contents (apkanalyzer/aapt), not filenames.
-- Debug: installable, no secrets needed. Release: signed via secrets ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD. Missing secrets → publish only debug apk ; never publish unsigned as signed. Never commit or upload keystores/secrets.
-- Final step verifies exactly 5 debug + 5 release APKs exist (only the 5 debug if signing secrets are missing), non-zero size, correct ABI.
-- Triggers: push, PR, manual dispatch, version tags. Gradle caching on. Compatible JDK/Gradle.
-- Document secrets setup and artifact download in README.
-- Don't claim APKs were built unless workflow output proves it; if no real run is possible, say so and list the validation done.
+D. Phase execution protocol
+প্রথমে Phase 0 করবে। Phase 0-তে Device Owner-first audit ও baseline result তৈরি করবে। তারপর Phase 1 থেকে Phase 8 একে একে করবে। Phase 0-তে Device Owner primary flow এবং তার testability audit-কে সর্বোচ্চ অগ্রাধিকার দেবে। প্রতিটি Phase-এর prompt-এ থাকা কাজ শেষ হলে থামবে এবং report দেবে।
 
-# PHASES (phase-specific tasks only; global rules above still apply)
+============================================================
+PHASE 0 — FULL CODEBASE AUDIT & BASELINE
+============================================================
 
-## Phase 01 — Foundation
-Create the Android project from scratch: Gradle (Kotlin DSL, version catalog, wrapper), app module, package com.focus.app, app name fOCUS, Kotlin + Jetpack Compose (Material 3), light/dark themes, navigation base, layered package structure (ui / domain / data / device / session / recovery), ABI split config. Create README. Baseline CI workflow for the 10 APKs (written only, not run until Phase 08). Basic app skeleton that is ready to build. No fake restriction behavior.
+লক্ষ্য: implementation শুরু করার আগে project-এর বর্তমান বাস্তব অবস্থা বোঝা।
 
-## Phase 02 — UI System & Core Screens
-Design tokens, typography, components, navigation. Screens: onboarding (incl. limitations), permission/managed-device guide, dashboard, mode selection, app-selection shell, duration/schedule config, session confirmation, active session, settings/privacy/about. Real state only.
+কাজ:
+1. `README.md`, root `prompt.txt`, সব package README, `AndroidManifest.xml`, `build.gradle.kts`, `settings.gradle.kts`, `gradle/libs.versions.toml`, `gradle.properties`, GitHub workflow এবং APK verification script পড়বে।
+2. পুরো `app/src/main/java` ও `app/src/test` structure map করবে। Device Owner primary path আগে trace করবে: `DeviceAdminReceiver`, device-admin XML metadata, admin component, provisioning/onboarding screen, `DevicePolicyManager` wrapper, `AndroidDeviceControl`, restriction coordinator, boot/recovery receiver এবং dependency composition। এরপর নিচের component বিশেষভাবে inspect করবে:
+   - `session/SessionEngine.kt`
+   - `session/RestrictionCoordinator.kt`
+   - `device/AndroidDeviceControl.kt`
+   - `device/ShizukuShell.kt`
+   - `device/BootRecoveryReceiver.kt`
+   - `device/WorkManagerWakeScheduler.kt`
+   - `data/DataStoreRestrictionJournal.kt`
+   - `data/DataStoreSessionStore.kt`
+   - `data/SessionStateCodec.kt`
+   - `recovery/RecoveryService.kt`
+   - `domain/ProtectionPolicy.kt`
+   - `domain/SessionMachine.kt`, `SessionTiming.kt`, `ModeSupport.kt`
+   - `FocusApplication.kt` এবং dependency composition।
+3. Existing implementation-এ নিচের বিষয়গুলো আছে কি না verify করবে; absent হলে তবেই gap হিসেবে লিখবে। Device Owner-related finding-কে আলাদা subsection-এ রাখবে এবং primary blockers আগে দেখাবে:
+   - process death/reboot recovery
+   - durable session deadline ও restriction journal
+   - release idempotency এবং partial-failure recovery
+   - Shizuku shell timer start/cancel/expiry/reboot behavior
+   - Device Owner provisioning detection, active-admin বনাম true Device Owner distinction, `DevicePolicyManager` capability checks, package suspend/unsuspend, apply/read-back verification/release
+   - app-role/essential app protection reconciliation
+   - DND snapshot এবং restore conflict detection
+   - audit log এবং trusted-person recovery
+   - real statistics ও schedule behavior
+4. Gradle wrapper files (`gradlew`, `gradlew.bat`, `gradle-wrapper.jar`) আছে কি না যাচাই করবে। CI workflow ও local build command inspect করবে।
+5. AGP, Gradle, Kotlin/Compose plugin, compileSdk, targetSdk, minSdk এবং AndroidX dependencies-এর compatibility যাচাই করবে। Version পরিবর্তনের আগে সংশ্লিষ্ট official Android/Gradle/Kotlin documentation দেখে compatible version নির্বাচন করবে; এই prompt-এ কোনো version স্থায়ীভাবে ধরে দেওয়া হয়নি।
+6. সম্ভব হলে baseline unit test ও debug build চালাবে। পাশাপাশি Device Owner-specific baseline checklist তৈরি করবে: (ক) real Device Owner detection, (খ) test device-এ package suspend/unsuspend, (গ) API result ও actual state read-back, (ঘ) reboot-এর পর state/recovery, (ঙ) app নিজেকে suspend না করা। Device Owner provisioned test device না থাকলে এই অংশকে NOT DEVICE-VERIFIED লিখবে; emulator/unit test দিয়ে বাস্তব DPM behavior প্রমাণিত দাবি করবে না। Build environment বা SDK না থাকলে exact blocker লিখবে।
+7. Findings-কে severity অনুযায়ী ভাগ করবে: Critical, High, Medium, Low। প্রতিটি finding-এর file/class/function, reproduction/logic explanation, impact ও recommended fix লিখবে।
 
-## Phase 03 — App Discovery
-List launchable apps with proper package visibility; label + icon; search; select/deselect; persist. Handle install/remove/update. Protect essential apps and explain which can't be restricted. Test on device/emulator.
+Acceptance criteria:
+- Codebase map ও baseline build/test result documented।
+- Confirmed issue এবং সম্ভাব্য risk আলাদা করা হয়েছে।
 
-## Phase 04 — Session Engine & Timer
-State machine: Idle, Configuring, Starting, Active, RecoveryPending, Completed, Interrupted, Failed. Presets/custom/schedules. Persist state + end timestamp; recover after process death/restart. Handle reboot, time-zone/clock changes. Block duplicate sessions and conflicting schedules. Clear states for permission loss/policy failure/unsupported device. Never show a restriction as active if its API failed. Session history with interruption reasons. Unit tests.
+============================================================
+PHASE 1 — SESSION LIFECYCLE, AUTO-RELEASE & RECOVERY HARDENING
+============================================================
 
-## Phase 05 — Restriction Engine
-Regular-device capabilities (honest). Optional Device Owner adapter + Lock Task where provisioned. Capability detection and setup instructions. Implement the 4 modes only as far as truly supported. Test; document OEM/Android-version limits.
+লক্ষ্য: session end বা unexpected failure-এর পর restriction যেন অনির্দিষ্টকাল active না থাকে।
 
-## Phase 06 — Emergency & Trusted Recovery
-Obvious emergency entry. Trusted-person setup + flow, explained before activation. Handle crash, restart, permission loss; safe way to end a session. Audit records. Test all recovery paths; nothing hidden.
+কাজ:
+1. `SessionEngine`, `SessionMachine`, `SessionStore`, `RestrictionJournal`, `WorkManagerWakeScheduler`, `BootRecoveryReceiver` এবং RecoveryService-এর lifecycle end-to-end trace করবে।
+2. Session-এর authoritative state এক জায়গায় রাখবে। UI timer এবং background timer যেন আলাদা আলাদা contradictory state তৈরি না করে। Session ID, start timestamp, end timestamp, selected packages, mode, applied backend, original device state এবং recovery metadata durable ভাবে সংরক্ষণ করবে।
+3. Session start/restriction application transaction-like করবে:
+   - প্রথমে recovery journal persist ও verify;
+   - তারপর restriction apply;
+   - প্রতিটি restriction backend থেকে success/read-back verify;
+   - সব expected operation confirmed না হলে Active state দেখাবে না;
+   - partial apply হলে rollback/recovery চালাবে।
+4. Session release idempotent করতে হবে। একই release action একাধিকবার এলে duplicate corruption, crash বা state loss হবে না। Release-এর প্রতিটি ধাপের result journal-এ persist করবে, যেন মাঝপথে crash হলেও পরের run থেকে resume করা যায়।
+5. Journal read/deserialize/write failure হলে journal clear বা overwrite করবে না। `RecoveryRequired`/`RecoveryPending` state দেখাবে এবং safe recovery path দেবে। unreadable/corrupt journal-এর backup/quarantine বা versioned migration policy তৈরি করবে।
+6. Session expiry scheduler design পরীক্ষা করবে। WorkManager execution exact-time guarantee নয়—UI ও documentation-এ তা স্পষ্ট করবে। Exact alarm ব্যবহার করার প্রয়োজন হলে Android version, permission, policy এবং user consent যাচাই করবে; permission অনুপস্থিত থাকলে fallback scheduler ও visible warning থাকবে। কোনো single scheduler-এর ওপর recovery পুরোপুরি নির্ভর করবে না।
+7. Wall-clock change, timezone change, manual clock rollback/forward, deep sleep, process death, app force-stop এবং reboot-এর আচরণ পরীক্ষা করবে। Reboot-এর পরে stored deadline ও current boot/time context মিলিয়ে session valid, expired বা recovery-required নির্ধারণ করবে।
+8. Device Owner backend-ই primary হওয়ায় তার recovery design আগে implement ও test করবে। DPM নিজে session timer নয়—এটি ধরে নিয়ে durable end timestamp, boot recovery, supported scheduler এবং app launch/recovery reconciliation ডিজাইন করবে। App process unavailable হলেও expiry/reboot-এর পর recovery কীভাবে হবে তা বাস্তব Android lifecycle অনুযায়ী যাচাই করবে। কোনো Android mechanism app force-stop/OEM policy-তে চলবে—এমন অনুমান করবে না; limitation স্পষ্ট দেখাবে এবং “guaranteed” বলবে না।
+9. Shizuku detached timer-এর documented behavior যাচাই করবে, তবে এটি secondary scope। Device Owner recovery কাজ সম্পন্ন না হওয়া পর্যন্ত Shizuku timer-কে primary recovery হিসেবে ব্যবহার বা দেখাবে না। Shizuku timer reboot-এ শেষ হলেও package suspension survive করতে পারে—এমন হলে তার আলাদা optional backend recovery লিখবে।
+10. Recovery state screen-এ session status, backend status, blocked apps count, last recovery attempt, failure reason এবং manual recovery instructions দেখাবে।
+11. Emergency recovery path সবসময় accessible থাকবে; recovery failure হলে user-facing diagnostic code দেখাবে। Sensitive details log-এ রাখবে না।
 
-## Phase 07 — Statistics, Optimization, Testing
-Real stats: total focus time, completed/interrupted, daily/weekly, most-restricted apps (only if low data collection). Optimize DB, battery, lifecycle. Test screen sizes, Android versions, accessibility, error cases. Fix crashes, leaks, regressions.
+নতুন/আপডেটেড tests:
+- crash between every restriction step
+- journal read/write/deserialize failure
+- duplicate release call
+- partial release এবং retry
+- timer expiry ও delayed WorkManager execution
+- reboot before/after expiry
+- clock/timezone change
+- Shizuku disconnected during expiry
+- Device Owner app process death, force-stop, reboot ও delayed scheduler-এর পর expected state এবং বাস্তব recovery behavior
 
-## Phase 08 — Finalization & Release
-Review whole codebase; remove unused dependencies. Verify permissions, privacy, docs, known limits. This is the only phase where everything is built and tested: run unit/UI tests and a clean build, run the CI workflow on GitHub (first real run) and fix any failures. Verify each APK's ABI, package ID, version, signing, installability. Deliver release notes, changed-file summary, test results, artifact names, known issues.
+Acceptance criteria:
+- কোনো unconfirmed restriction-কে successful Active হিসেবে দেখাবে না।
+- Release incomplete থাকলে app স্পষ্ট RecoveryPending দেখাবে।
+- Journal unreadable হলে recovery metadata silently discard হবে না।
+- Device Owner primary backend-এর reboot/expiry limitation, tested result ও recovery contract documentation-এ থাকবে। Shizuku limitation আলাদা optional subsection-এ থাকবে।
+
+============================================================
+PHASE 2 — RESTRICTION ENGINE & PROTECTION RECONCILIATION
+============================================================
+
+লক্ষ্য: expected restriction এবং বাস্তব device state সবসময় reconcile করা।
+
+কাজ:
+1. `RestrictionCoordinator`-কে desired-state reconciliation model-এ উন্নত করবে। Desired package set, actual restricted/suspended set, protected package set এবং backend capability আলাদা করে track করবে।
+2. Apply/update/release-এর আগে ও পরে system state read-back করবে। API call success return করলেই restriction confirmed ধরে নেবে না।
+3. `topUp()` বা equivalent routine শুধু restriction যোগ করছে কি না এবং নতুন protected/allowed package আগের restriction থেকে remove হচ্ছে কি না যাচাই করবে।
+4. Always Allowed / essential app policy dynamic করবে। Role changes, default launcher/dialer/keyboard পরিবর্তন, package update/uninstall/reinstall হলে stale restriction reconcile হবে।
+5. fOCUS, Shizuku app, launcher/home app, default dialer, emergency-capable app, Settings, system recovery, keyboard/IME, accessibility-critical components এবং OS-required packages-এর protection policy device-specific role detection দিয়ে যাচাই করবে। Package-name hardcode শুধু documented fallback হিসেবে রাখবে।
+6. Selected app session শুরু করার আগেই revalidate করবে। Protected বা unavailable package ভুল করে suspend হবে না।
+7. `AndroidDeviceControl`-এর Device Owner package-enforcement path-কে primary হিসেবে যাচাই ও প্রয়োজনমতো উন্নত করবে:
+   - প্রকৃত Device Owner status এবং সঠিক admin component যাচাই ছাড়া DPM enforcement করবে না।
+   - Focus blocking-এর জন্য Android API level অনুযায়ী supported `DevicePolicyManager.setPackagesSuspended()` ব্যবহার করা যায় কি না যাচাই করবে। API call-এর returned failed package list, exception ও partial result আলাদা করে handle করবে।
+   - Apply এবং release-এর পরে supported API দিয়ে actual suspended state read-back করবে। শুধু method call সফল হয়েছে বলে সব package suspended হয়েছে ধরে নেবে না।
+   - `setPackagesSuspended(..., false)` কেবল fOCUS session-এর ownership-এ থাকা package-এর জন্য চালাবে। Session-এর আগে থেকেই suspended package-কে fOCUS-এর restriction মনে করে unsuspend করবে না; original state/provenance journal-এ রাখবে।
+   - Selected, protected, suspended, failed এবং unsupported package set আলাদা রাখবে। Essential/system/role-based app ভুল করে suspend হবে না।
+   - `setUninstallBlocked()`-কে per-app focus blocking-এর বিকল্প মনে করবে না। fOCUS-এর নিজস্ব uninstall protection চাইলে সেটিকে আলাদা optional feature হিসেবে রাখবে; default-off, explicit consent, visible explanation এবং verified removal path প্রয়োজন।
+   - `setUserControlDisabledPackages()` বা `DISALLOW_*` user restriction ব্যবহার করার আগে exact API level, Device Owner eligibility ও scope official Android documentation থেকে যাচাই করবে। Core focus feature-এর জন্য global restriction প্রয়োজন না হলে ব্যবহার করবে না।
+   - `uninstallBlockHolds()`-এর মতো existing method-এর প্রকৃত আচরণ যাচাই করবে; নাম ও behavior mismatch হলে tests-সহ নিরাপদভাবে পরিষ্কার করবে।
+8. `ShizukuShell`-এর `setUninstallBlocked()` ও `uninstallBlockListed()` path audit করবে; এটি secondary backend। `no_uninstall_apps` এবং `no_control_apps` user-wide restriction—core Device Owner app suspension-এর বিকল্প হিসেবে এগুলো ব্যবহার করবে না।
+9. Shizuku global protection default-off রাখবে। User স্পষ্ট consent দিলে তবেই enable হবে। Settings screen-এ exact impact এবং কীভাবে বন্ধ হবে তা আগে দেখাবে।
+10. Release করার সময় শুধু fOCUS-এর তৈরি restriction remove করবে। User বা অন্য admin-এর আগে থেকে থাকা restriction/settings overwrite বা clear করবে না। Original state persist করবে এবং ownership/provenance track করবে।
+11. কোনো restriction remove করা confirm করা না গেলে `RecoveryRequired` থাকবে; অন্য restriction জোর করে remove করে user configuration নষ্ট করবে না।
+12. Package validation/escaping, timeout, process exit status, output parsing ও unexpected OEM output-এর robust handling যোগ করবে।
+
+নতুন/আপডেটেড tests:
+- allowlist change while app is suspended
+- default launcher/dialer/keyboard role change
+- package uninstall/reinstall during session
+- Device Owner package suspend/unsuspend partial result and read-back verification
+- pre-existing suspended package must remain suspended after fOCUS session release
+- Device Owner missing / admin-only / wrong component must not be treated as Device Owner
+- Shizuku global restriction partially succeeds
+- pre-existing user/admin restriction must remain intact
+- restriction read-back mismatch
+- unknown command output / timeout / permission loss
+
+Acceptance criteria:
+- Device Owner package enforcement primary path হিসেবে verified হবে; pre-existing package state অক্ষত থাকবে।
+- Global Shizuku restriction silently enable হবে না।
+- fOCUS কেবল নিজের apply করা restriction release করবে।
+- Protected app ভুল করে suspended থাকবে না; তা হলে visible recovery state আসবে।
+
+============================================================
+PHASE 3 — OPTIONAL SHIZUKU BACKEND MODERNIZATION & FAILURE HANDLING
+============================================================
+
+লক্ষ্য: Device Owner primary path Phase 0–2-এ audit/implement করার পর, project-এ Shizuku support রাখতে হলে সেটিকে optional secondary backend হিসেবে নিরাপদ ও maintainable করা। এটি Device Owner-এর বিকল্প primary target নয়।
+
+কাজ:
+1. `ShizukuShell.kt`-এর সম্পূর্ণ implementation inspect করবে। বিশেষভাবে `Shizuku::class.java.getDeclaredMethod("newProcess", ...)` বা অন্য private reflection ব্যবহার আছে কি না খুঁজবে।
+2. Private/non-SDK API ব্যবহার থাকলে Shizuku-এর current official API/documentation অনুযায়ী supported UserService/AIDL বা supported process API-তে migrate করবে। Documentation ও dependency version মিলিয়ে API signature verify করবে।
+3. কোনো migration সম্ভব না হলে exact compatibility risk লিখবে; reflection fallback রাখতে হলে isolated adapter, guarded failure, feature disable এবং tests থাকবে। Private API-কে silently stable ধরে ব্যবহার করবে না।
+4. Shizuku binder death, service restart, permission revoke, Shizuku app uninstall/update, unsupported version এবং transient command failure handle করবে। State listener থাকলে ব্যবহার করবে; polling অকারণে চালাবে না।
+5. Process execution off-main-thread, bounded timeout, bounded output, cancellation, exit code ও structured result ব্যবহার করবে। Command injection ঠেকাতে package validation এবং argument passing নিরাপদ করবে।
+6. `pm suspend`, `pm unsuspend`, verification, force-stop এবং global restriction command-এর output parsing Android/OEM অনুযায়ী brittle কি না পরীক্ষা করবে। Output-এর একটি নির্দিষ্ট ইংরেজি line না পেলেই false success বা false failure যেন না হয়; যেখানে সম্ভব package manager API/read-back ব্যবহার করবে।
+7. Detached shell timer-এর lifecycle, replacement, duplicate timer, cancel, expiry, reboot behavior, process ownership ও cleanup audit করবে। Timer status query যদি unknown হয়, UI-তে unknown দেখাবে।
+8. Shell timer expiry-তে package state এবং fOCUS-created global restrictions উভয়ই reconcile করবে। Reboot হলে boot recovery path সেটি ধরবে।
+9. Shizuku unsupported / permission missing / disconnected / command failed—এই প্রতিটি অবস্থায় UI-তে আলাদা actionable guidance থাকবে।
+10. Device Owner backend এবং Shizuku backend একই domain contract implement করবে, কিন্তু backend-specific behavior জোর করে এক করা যাবে না। Capability matrix সঠিক থাকবে।
+
+Tests:
+- permission missing/revoked
+- binder dead/reconnected
+- UserService bind/unbind/death
+- process timeout/cancel
+- command rejected / malformed output
+- timer duplicate/start/cancel/expiry/reboot
+- unsupported Shizuku version
+
+Acceptance criteria:
+- Unsupported private API-এর ওপর critical flow নির্ভর করবে না।
+- Shizuku failure হলে false “protected” বা false “released” status দেখাবে না।
+- Shizuku optional feature disabled থাকলেও Device Owner-এর core focus feature সম্পূর্ণভাবে কাজ করবে।
+- User-wide restriction consent এবং cleanup Phase 2-এর policy মেনে হবে।
+
+DEVICE OWNER-FIRST RELEASE GATE — সব Phase-এর জন্য বাধ্যতামূলক
+- Device Owner active না থাকলে app স্পষ্টভাবে not provisioned দেখাবে; Device Admin-only state-কে DO success বলবে না।
+- Device Owner backend-এর start/apply/read-back/release/recovery path unit/integration tests-এ যতটা সম্ভব cover করবে এবং provisioned physical device-এ manual test বাধ্যতামূলক।
+- Device Owner API-এর return result, failed package list, exception এবং actual device state—সব reconcile না করে session Active দেখানো যাবে না।
+- Session release-এর সময় fOCUS-এর আগে থেকে থাকা suspended state বা অন্য admin-এর policy overwrite করা যাবে না।
+- Shizuku disabled/unavailable থাকলেও Device Owner primary mode-এর core feature ও recovery architecture compile/test pass করতে হবে।
+- Android API/OEM limitation থাকলে feature capability অনুযায়ী disable/partial status দেখাবে; user-কে ভুল assurance দেবে না।
+
+============================================================
+PHASE 4 — DND RESTORE, SYSTEM SETTINGS & APP DISCOVERY
+============================================================
+
+লক্ষ্য: fOCUS session শেষ হওয়ার সময় ব্যবহারকারীর নিজের Settings পরিবর্তন overwrite না করা এবং app list সঠিক রাখা।
+
+কাজ:
+1. `AndroidDeviceControl.currentInterruption()`, `silenceExceptCalls()`, `restoreInterruption()` এবং `InterruptionSnapshot` end-to-end audit করবে।
+2. Session start-এর আগে full relevant DND state snapshot করবে: interruption filter, priority categories, call/message/conversation senders, visual effects এবং supported Android version-এ প্রাসঙ্গিক fields।
+3. fOCUS যে exact DND state apply করেছে তা আলাদা করে persist করবে। Session শেষে current state ও fOCUS-applied state তুলনা করে restore করবে। একই filter `PRIORITY` থাকলেও user policy modify করলে তা শনাক্ত করতে হবে।
+4. User session চলাকালে DND setting পরিবর্তন করলে সেই পরিবর্তন overwrite করবে না। Detect করা সম্ভব না হলে limitation স্পষ্টভাবে document করবে এবং conservative restore strategy নেবে।
+5. Notification policy permission revoke, DND API exception, OEM differences এবং restore failure handle করবে।
+6. App discovery-এর `PackageApp...` source, package visibility query, role detection ও protected apps list audit করবে।
+7. Newly installed, updated, removed apps, launcher/dialer/keyboard role change-এর পর app list refresh এবং existing selection reconcile করবে। Network/Internet permission যোগ করবে না। `QUERY_ALL_PACKAGES` যোগ করার আগে Android policy ও প্রয়োজন প্রমাণ করতে হবে; default হিসেবে existing narrow visibility approach বজায় রাখবে।
+8. Protected app-এর পাশে কেন block করা যাবে না তা সহজ ভাষায় দেখাবে।
+
+Tests:
+- DND unchanged restore
+- user changed filter
+- user changed priority policy but filter unchanged
+- permission revoked before restore
+- role change while session active
+- package update/remove and selection persistence
+
+Acceptance criteria:
+- Session end-এ user-এর DND policy অকারণে overwrite হবে না।
+- App selection ও essential package protection consistent থাকবে।
+
+============================================================
+PHASE 5 — GRADLE, BUILD SYSTEM, CI & APK VERIFICATION
+============================================================
+
+লক্ষ্য: reproducible build এবং বিশ্বাসযোগ্য APK artifacts তৈরি করা।
+
+কাজ:
+1. Root `build.gradle.kts`, `app/build.gradle.kts`, version catalog, `gradle.properties`, wrapper properties, `.github/workflows/build.yml` ও APK verification script audit করবে।
+2. AGP/Gradle/Kotlin/Compose/KSP/compileSdk combination-এর compatibility official documentation থেকে যাচাই করে একটিমাত্র supported combination ঠিক করবে। compileSdk-এর minor API level ও AGP support mismatch থাকলে compatible route বেছে নেবে। কোনো version কেবল অনুমান করে pin করবে না।
+3. `gradlew`, `gradlew.bat`, `gradle-wrapper.jar` missing থাকলে trusted Gradle distribution দিয়ে wrapper generate/commit করবে। Wrapper checksum verification সম্ভব হলে enable করবে। Build environment না থাকলে missing files তৈরি হয়েছে বলে দাবি করবে না।
+4. JDK version, SDK platform, build-tools, namespace, applicationId, minSdk, targetSdk এবং dependency versions একে অপরের সঙ্গে সামঞ্জস্যপূর্ণ করবে। Unnecessary permission ও dependency বাদ দেবে।
+5. CI-তে Gradle cache, deterministic task, unit test, lint/static analysis এবং debug build যুক্ত করবে।
+6. Existing CI requirement যাচাই করবে: 5 debug + 5 release APK (arm64-v8a, armeabi-v7a, x86, x86_64, universal) — total 10, তবে release signing secrets না থাকলে কেবল 5 debug artifact publish হবে। ABI APK আসলেই নির্দিষ্ট ABI-এর native libraries বহন করছে তা `apkanalyzer`/`aapt` বা সমমানের tool দিয়ে verify করবে; শুধু filename দেখে নয়।
+7. Signed release-এর জন্য secrets শুধু CI environment থেকে ব্যবহার করবে: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` (workflow-এ actual env mapping যাচাই করবে)। কোনো signing secret, keystore বা private key repository-তে commit/log/artifact করবে না।
+8. Missing/invalid signing secrets হলে unsigned release-কে signed release বলে publish করবে না। Debug/release signing identity ও Device Owner update implications README-তে explain করবে।
+9. R8/minified release build-এ Shizuku, Room/KSP, reflection (যদি কোনো supported case-এ অবশিষ্ট থাকে), Compose এবং serialization-related keep rules পরীক্ষা করবে। প্রয়োজন ছাড়া broad keep rules যোগ করবে না।
+10. `aapt2 dump permissions`/APK analyzer দিয়ে merged permission list যাচাই করবে। WorkManager/library manifest থেকে কোন permission এসেছে তা documentation-এ actual build output অনুযায়ী লিখবে; অনুমানকে fact হিসেবে লিখবে না।
+11. Artifact naming, package ID, version, signing certificate, ABI contents, installability এবং non-zero file size verify করবে।
+12. CI workflow চলানো সম্ভব না হলে সেটি চালানো হয়েছে দাবি করবে না; exact local result এবং required GitHub action steps লিখবে।
+
+Acceptance criteria:
+- Clean debug build ও tests pass, অথবা exact blocker documented।
+- Release build minification সহ verify করা।
+- Artifact collection script duplicate/renamed APK-কে আলাদা ABI build বলে গ্রহণ করবে না।
+- Secrets কখনো source control/log-এ যাবে না।
+
+============================================================
+PHASE 6 — PRODUCT UX & FOCUS FEATURE IMPROVEMENTS
+============================================================
+
+লক্ষ্য: বিদ্যমান feature duplicate না করে fOCUS-এর UI ও দৈনন্দিন ব্যবহার উন্নত করা।
+
+প্রথমে Phase 0 audit-এ কোন feature ইতিমধ্যে আছে তা চিহ্নিত করবে। Existing implementation থাকলে নতুন screen/duplicate table না বানিয়ে সেটি polish করবে।
+
+A. Smart Focus Dashboard
+- Current session state: Active / Idle / Recovery Required / Unsupported / Failed।
+- Remaining time এবং exact end time।
+- কতগুলো app selected, restricted, protected এবং failed—বাস্তব device state অনুযায়ী।
+- Backend indicator-এ Device Owner primary হিসেবে prominent থাকবে: `Device Owner Active`, `Not Provisioned`, `Admin Only`, `Unsupported`, `Enforcement Failed`—সঠিক state দেখাবে। Shizuku optional secondary backend হিসেবে আলাদা দেখাবে।
+- Last recovery attempt এবং unresolved warning।
+- Fake/demo statistic ব্যবহার করবে না।
+
+B. Multiple Focus Profiles
+- Study, Work, Reading, Sleep এবং Custom profile।
+- প্রতিটি profile-এর আলাদা mode, selected apps, allowlist, duration preset, DND preference ও schedule।
+- Profile create/rename/duplicate/delete; delete-এর আগে confirmation।
+- Active session চলাকালে profile edit করলে তা current session-এ নীরবে apply হবে না; next session-এর জন্য pending থাকবে।
+
+C. Smart Schedule & Routine
+- Daily/weekly recurring schedule, weekday/weekend, start/end time, selected profile।
+- Overlapping schedule/conflict detection এবং timezone/DST changes।
+- Scheduled focus শুরু হওয়ার আগে notification/confirmation policy—user-configurable।
+- Permission/backend unavailable হলে schedule silently fail করবে না; notification/status দেখাবে।
+- Schedule auto-start কখনো user-এর explicit enable ছাড়া চালু হবে না।
+
+D. Advanced App Selection
+- Search, label sort, category/filter (যদি reliable category available থাকে), recently installed apps এবং bulk selection।
+- Always Allowed/Protected/Selected state পরিষ্কারভাবে আলাদা।
+- Role-based essential apps-এর কারণ দেখাবে।
+- App update/uninstall-এর পর stale selection clean করবে; failed query হলে stored selection মুছে ফেলবে না।
+
+E. Advanced Statistics & History
+- Daily/weekly/monthly real focus duration।
+- Completed, interrupted, expired, failed এবং recovery-required sessions আলাদা।
+- Focus consistency/trend simple chart-এ দেখানো।
+- App usage statistics শুধু reliable source ও প্রয়োজনীয় permission থাকলে দেখাবে; না হলে দাবি করবে না।
+- Data local-only থাকবে; কোনো analytics server বা INTERNET permission যোগ করবে না।
+
+F. Quick access
+- Android Quick Settings Tile এবং home-screen widget বিবেচনা করবে।
+- Tile থেকে শুধু safe preset/action থাকবে; restriction mode/permission unsupported হলে start disabled এবং reason দেখাবে।
+- Active session-এ tile/widget-এ stale state থাকবে না; Flow/state source shared হবে।
+
+G. Recovery Center
+- Backend disconnected, permission missing, partial release, reboot recovery pending, journal issue—প্রতিটির জন্য আলাদা message ও action।
+- “Retry recovery”, “Open Shizuku”, “Open required settings”, “View diagnostics” action।
+- Recovery status কখনো গোপন করবে না।
+- Device Owner mode-এ কোন package suspended, কোনগুলো suspend করা যায়নি, release pending কি না এবং শেষ DPM verification কখন হয়েছে—এসব বাস্তব data দিয়ে দেখাবে।
+
+Design requirements:
+- Calm, lightweight, handcrafted native Material 3 UI।
+- Existing dark/light theme tokens ও typography বজায় রাখবে।
+- Excessive cards, gradients, neon color, heavy shadows, fake metrics, unnecessary animation বা clutter এড়াবে।
+- Accessibility: content descriptions, contrast, scalable text, TalkBack, touch target, landscape/small screen এবং system insets।
+- Loading, empty, permission-denied, unsupported, partial-failure এবং error state design করবে।
+
+Data requirements:
+- New profile/schedule data Room/DataStore-এ project pattern অনুযায়ী persist করবে।
+- Schema change হলে explicit Room migration ও migration test লিখবে।
+- UI state source-of-truth থেকে আসবে; duplicate local timer/state রাখবে না।
+
+Acceptance criteria:
+- নতুন feature বাস্তব data ব্যবহার করবে।
+- Existing feature duplicate হবে না।
+- User session চলাকালে profile/schedule edit-এর safe behavior থাকবে।
+- Quick Settings/Widget unavailable হলে app-এর core feature ভাঙবে না।
+
+============================================================
+PHASE 7 — PERFORMANCE, SECURITY, PRIVACY & ACCESSIBILITY
+============================================================
+
+লক্ষ্য: reliability বজায় রেখে battery, memory, storage, privacy এবং app quality উন্নত করা।
+
+কাজ:
+1. Main thread disk I/O, PackageManager heavy work, process execution, database query, icon rendering এবং Compose recomposition audit করবে।
+2. Unnecessary polling, frequent WorkManager jobs, duplicate timers, busy loops, long-lived service এবং excessive wake lock সরাবে। Battery optimization evidence দিয়ে করবে; অনুমান করে battery permission যোগ করবে না।
+3. Room index/query, DataStore read/write, Flow lifecycle collection ও cache bounded কি না পরীক্ষা করবে।
+4. App icon cache, app discovery refresh এবং statistics aggregation efficient করবে।
+5. PIN hashing (যেমন PBKDF2 implementation) parameter ও salt handling verify করবে। PIN/plaintext secret log করবে না। Lockout/rate limit যেন প্রকৃত emergency recovery-কে permanently block না করে।
+6. Audit log-এ minimum necessary metadata রাখবে: secret, PIN, sensitive user content, arbitrary shell output বা unnecessary personal data নয়। Log size/retention bounded রাখবে এবং user-কে clear/export policy দেখাবে।
+7. No INTERNET permission/local-only privacy promise বজায় রাখবে, যদি না user-requested future feature-এর জন্য বাস্তব প্রয়োজন প্রমাণিত হয়। কোনো analytics/tracking SDK অকারণে যোগ করবে না।
+8. App data backup/restore, database migration, app update এবং uninstall/Device Owner removal-এর behavior document করবে।
+9. Accessibility ও responsive UI testing করবে: font scaling, TalkBack, contrast, keyboard navigation, orientation, small display।
+10. Crash/error handling-এ user-readable message ও diagnostic code থাকবে; stack trace/secret production UI-তে দেখাবে না।
+11. Dependency vulnerability/obsolete API/static analysis review করবে। Version update official compatibility যাচাই করে করবে।
+
+Tests:
+- large app list rendering
+- repeated screen navigation/lifecycle leak
+- background scheduling/battery behavior
+- large history DB query
+- PIN rate limit and emergency recovery
+- database migration and data integrity
+- accessibility semantics and UI state
+
+Acceptance criteria:
+- No sensitive data in logs.
+- No avoidable main-thread blocking.
+- No fake statistics or hidden network activity.
+- Battery/memory optimization measured or clearly described as not device-verified.
+
+============================================================
+PHASE 8 — FINAL END-TO-END QA, DEVICE MATRIX & RELEASE
+============================================================
+
+লক্ষ্য: পুরো app-এর end-to-end behavior যাচাই করে release readiness নির্ধারণ করা।
+
+কাজ:
+1. পুরো codebase final review করবে। Unused code/dependencies, TODO, debug-only behavior, misleading text, fake data, incorrect capability claims ও stale documentation খুঁজে ঠিক করবে।
+2. Unit tests, integration tests, Compose UI tests, lint/static analysis এবং clean debug/release builds চালাবে।
+3. Real device বা emulator-এ নিচের scenario পরীক্ষা করবে:
+   - **Primary test target:** Device Owner provisioned physical device (supported Android API/OEM matrix অনুযায়ী)
+   - Device Owner package suspend, partial failure, read-back, expiry, release, reboot recovery, app update ও admin-state change
+   - Device Owner not provisioned / Device Admin only—UI ও enforcement fallback behavior
+   - Normal device (Device Owner নয়, Shizuku নেই)
+   - Optional Shizuku installed, permission granted/denied/revoked/disconnected
+   - session start, normal expiry, manual recovery
+   - app process killed/crash, device reboot, time/date/timezone change
+   - device sleep/deep sleep ও delayed scheduler
+   - package install/update/uninstall, launcher/dialer/keyboard role changes
+   - DND user পরিবর্তন ও permission revoke
+   - partial restriction apply/release, storage/journal read/write failure
+   - app update while session is active
+   - emergency call/info and lock screen access
+4. Android API test matrix তৈরি করবে। minSdk 26 থেকে supported target API পর্যন্ত representative emulator/device test করবে; যেসব version/OEM test করা হয়নি সেগুলোকে tested বলে লিখবে না।
+5. Debug/release APK-এর package ID, version, signature, ABI contents, installability এবং startup যাচাই করবে। Signed release হলে signing certificate expected key-এর সঙ্গে মেলে কি না verify করবে।
+6. GitHub Actions workflow-এর final run result সংরক্ষণ করবে। Workflow run করা সম্ভব না হলে exact steps ও unverified status লিখবে।
+7. README update করবে:
+   - Device Owner-first supported mode/capability matrix
+   - Device Owner provisioning/setup, verification, test procedure ও removal limitations
+   - Shizuku optional setup, global restriction consent ও cleanup
+   - recovery behavior, reboot behavior ও known limitation
+   - permissions/privacy
+   - build instructions এবং release signing secrets
+   - APK artifact names/download instructions
+8. `RELEASE_NOTES.md`-এ user-facing changes, fixes, limitations লিখবে। `progress.txt`-এ completed/pending items লিখবে।
+9. Release readiness verdict দেবে: READY / READY WITH LIMITATIONS / NOT READY। প্রত্যেক verdict-এর evidence থাকবে।
+
+Acceptance criteria:
+- Critical recovery/restriction bug unresolved থাকলে release READY বলা যাবে না।
+- Device test না হলে device verified দাবি করা যাবে না।
+- CI output ছাড়া APK built/published দাবি করা যাবে না।
+- Known limitations user documentation-এ দৃশ্যমান থাকবে।
+
+END OF MASTER PROMPT

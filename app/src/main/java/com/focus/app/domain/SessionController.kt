@@ -30,6 +30,15 @@ interface SessionController {
     val state: StateFlow<SessionState>
     val schedules: Flow<List<ScheduleEntry>>
 
+    /** Anything that still needs recovery. Updated by every operation; [reconcile] is the retry. */
+    val recovery: StateFlow<RecoveryReport>
+
+    /**
+     * Releases restrictions when the stored records are unreadable (see [RecoveryReport.manualReleaseAllowed]).
+     * Refused (false) otherwise, so it is not a way around the trusted person.
+     */
+    suspend fun releaseManually(): Boolean
+
     /**
      * Brings everything up to date: restores stored state, ends an expired session,
      * re-applies restrictions after a restart, starts a due scheduled session and

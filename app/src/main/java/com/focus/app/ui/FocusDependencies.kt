@@ -22,6 +22,8 @@ class FocusDependencies(
     val installedApps: InstalledAppsSource,
     val appIcons: AppIconSource,
     val appSelection: AppSelectionRepository,
+    /** Apps that are never restricted, by the person's choice. */
+    val alwaysAllowed: AppSelectionRepository,
     val management: DeviceManagement,
     val lockTask: LockTaskSignal,
     val recovery: RecoveryController,
