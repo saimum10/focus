@@ -60,6 +60,7 @@ private fun pinShortcut(context: Context): Boolean {
 @Composable
 fun KillCard(killer: AppKiller, settings: KillSettingsRepository, onOpenSettings: () -> Unit) {
     val context = LocalContext.current
+    val tileLabel = stringResource(R.string.quick_kill)
     val scope = rememberCoroutineScope()
     val state by killer.state.collectAsStateWithLifecycle()
     val current by settings.settings.collectAsStateWithLifecycle(KillSettings())
@@ -111,7 +112,7 @@ fun KillCard(killer: AppKiller, settings: KillSettingsRepository, onOpenSettings
             if (Build.VERSION.SDK_INT >= 33) {
                 context.getSystemService(StatusBarManager::class.java)?.requestAddTileService(
                     ComponentName(context, KillTileService::class.java),
-                    context.getString(R.string.quick_kill),
+                    tileLabel,
                     Icon.createWithResource(context, R.drawable.ic_tab_device),
                     context.mainExecutor,
                 ) { }
