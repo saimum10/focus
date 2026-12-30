@@ -225,7 +225,7 @@ Which one to install: `arm64-v8a` on almost all current phones, `armeabi-v7a` on
 
 ### GitHub Releases
 
-After a successful build, the APKs are attached to a **draft** release tagged `v<version>` (versionCode is major×1000000 + minor×1000 + patch). Review it under **Releases** and publish it; GitHub creates the tag at that point. An existing tag or release with the same version stops the run.
+After a successful build, the APKs are attached to a **draft** release tagged `v<version>` (three or four numbers; versionCode is (major×1000000 + minor×1000 + patch)×100 + fourth number, major at most 20). Review it under **Releases** and publish it; GitHub creates the tag at that point. An existing tag or release with the same version stops the run.
 
 ### Release signing secrets
 

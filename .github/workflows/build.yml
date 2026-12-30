@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version, e.g. 1.2.0 or 1.2.0-beta1"
+        description: "Version, e.g. 1.2.0, 0.2.9.0 or 1.2.0-beta1"
         required: true
         type: string
 
@@ -42,13 +42,14 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           VERSION="${INPUT_VERSION#v}"
-          if ! [[ "$VERSION" =~ ^(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})(-[0-9A-Za-z.-]+)?$ ]]; then
-            echo "::error::Version must look like 1.2.0 or 1.2.0-beta1 (each number 0-999)."
+          if ! [[ "$VERSION" =~ ^(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})(\.(0|[1-9][0-9]?))?(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Version must look like 1.2.0, 0.2.9.0 or 1.2.0-beta1 (first 0-20, next two 0-999, fourth 0-99)."
             exit 1
           fi
           CODE=$(( BASH_REMATCH[1] * 1000000 + BASH_REMATCH[2] * 1000 + BASH_REMATCH[3] ))
-          if [ "$CODE" -eq 0 ]; then
-            echo "::error::0.0.0 is not a usable version."
+          CODE=$(( CODE * 100 + ${BASH_REMATCH[5]:-0} ))
+          if [ "$CODE" -eq 0 ] || [ "$CODE" -gt 2099999999 ]; then
+            echo "::error::Version is zero or above the supported range (first number 0-20)."
             exit 1
           fi
           TAG="v$VERSION"
