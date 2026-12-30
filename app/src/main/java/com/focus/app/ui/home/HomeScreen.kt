@@ -1,5 +1,17 @@
 package com.focus.app.ui.home
 
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.Alignment
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Card
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.provider.Settings
@@ -7,7 +19,6 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -76,8 +87,7 @@ fun HomeScreen(
         modifier = modifier,
     ) {
         if (recovery.needsAttention) NoteText(stringResource(R.string.home_needs_recovery))
-        SectionCard(stringResource(R.string.home_session)) {
-            Spacer(Modifier.height(MaterialTheme.spacing.m))
+        SessionHero {
             when (state) {
                 SessionState.Restoring -> LoadingSkeleton(2)
                 SessionState.Idle, SessionState.Configuring -> {
@@ -87,12 +97,12 @@ fun HomeScreen(
                 is SessionState.Starting -> Headline(stringResource(R.string.home_status_starting))
                 is SessionState.Active -> {
                     RunningContent(stringResource(R.string.home_status_active), state.session, remainingMillis)
-                    TextAction(stringResource(R.string.home_view_session), onViewSession)
+                    PrimaryButton(stringResource(R.string.home_view_session), onViewSession)
                 }
                 is SessionState.RecoveryPending -> {
                     RunningContent(stringResource(R.string.home_status_recovery), state.session, remainingMillis)
                     NoteText(stringResource(R.string.home_recovery_note))
-                    TextAction(stringResource(R.string.home_view_session), onViewSession)
+                    PrimaryButton(stringResource(R.string.home_view_session), onViewSession)
                 }
                 is SessionState.Finished -> {
                     val headline = when (state.result.outcome) {
@@ -108,14 +118,13 @@ fun HomeScreen(
                     TextAction(stringResource(R.string.home_dismiss), onDismiss)
                 }
             }
-            Spacer(Modifier.height(MaterialTheme.spacing.m))
+            if (state.allowsNewSession) {
+                Spacer(Modifier.height(MaterialTheme.spacing.m))
+                PrimaryButton(stringResource(R.string.quick_start), onNewSession)
+            }
         }
 
-        SectionCard(stringResource(R.string.quick_controls)) {
-            Spacer(Modifier.height(MaterialTheme.spacing.m))
-            PrimaryButton(stringResource(R.string.quick_start), onNewSession, enabled = state.allowsNewSession)
-            Spacer(Modifier.height(MaterialTheme.spacing.m))
-        }
+        ScreenTimeCard(screenTime)
 
         SectionCard(stringResource(R.string.home_protection)) {
             blockingStatus()
@@ -130,7 +139,6 @@ fun HomeScreen(
             InfoRow(stringResource(R.string.dash_owner), stringResource(badge))
         }
 
-        ScreenTimeCard(screenTime)
 
         // Part of the page, so these scroll with it instead of staying pinned at the bottom.
         Spacer(Modifier.height(MaterialTheme.spacing.m))
@@ -195,22 +203,55 @@ private fun RunningContent(
         label = "remaining",
     )
     Headline(heading)
-    InfoRow(stringResource(R.string.result_mode), stringResource(session.plan.mode.titleRes()))
-    Text(
-        formatRemaining(remaining),
-        style = MaterialTheme.typography.displayMedium,
-        color = MaterialTheme.colorScheme.primary,
-    )
-    LinearProgressIndicator(
-        progress = { left },
-        modifier = Modifier.fillMaxWidth().padding(vertical = spacing.s),
-    )
+    Box(
+        Modifier.padding(vertical = spacing.l).widthIn(max = 240.dp).fillMaxWidth(0.8f).aspectRatio(1f),
+        contentAlignment = Alignment.Center,
+    ) {
+        CircularProgressIndicator(
+            progress = { left },
+            modifier = Modifier.fillMaxSize(),
+            strokeWidth = 14.dp,
+            trackColor = MaterialTheme.colorScheme.outlineVariant,
+        )
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                formatRemaining(remaining),
+                style = MaterialTheme.typography.displaySmall,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                stringResource(session.plan.mode.titleRes()),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
     InfoRow(stringResource(R.string.home_total), formatDurationMillis(session.durationMillis))
     Text(
         endTimeLabel(now + remaining, now),
         style = MaterialTheme.typography.bodyLarge,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
+    Spacer(Modifier.height(spacing.m))
+}
+
+/** The one tinted card on Home: the session and its main action. */
+@Composable
+private fun SessionHero(content: @Composable ColumnScope.() -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Card(
+        colors = CardDefaults.cardColors(
+            containerColor = colors.primary.copy(alpha = 0.12f).compositeOver(colors.surface),
+        ),
+        shape = MaterialTheme.shapes.large,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(MaterialTheme.spacing.l),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            content = content,
+        )
+    }
 }
 
 @Composable

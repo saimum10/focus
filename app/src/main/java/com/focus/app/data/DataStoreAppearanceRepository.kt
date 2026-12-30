@@ -29,7 +29,7 @@ class DataStoreAppearanceRepository(private val store: DataStore<Preferences>) :
         .map { prefs ->
             Appearance(
                 theme = ThemeMode.entries.firstOrNull { it.name == prefs[THEME] } ?: ThemeMode.System,
-                accent = AccentColor.entries.firstOrNull { it.name == prefs[ACCENT] } ?: AccentColor.Sage,
+                accent = AccentColor.entries.firstOrNull { it.name == prefs[ACCENT] } ?: AccentColor.Amber,
                 compact = prefs[COMPACT] ?: false,
             )
         }

@@ -1,5 +1,6 @@
 package com.focus.app.ui.components
 
+import androidx.compose.material3.IconButton
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.graphics.Color
@@ -93,10 +94,12 @@ fun FocusScreen(
     ) {
         Column(Modifier.widthIn(max = maxWidth).fillMaxWidth()) {
             if (onBack != null) {
-                TextButton(
+                IconButton(
                     onClick = onBack,
-                    modifier = Modifier.padding(start = spacing.s).heightIn(min = spacing.touchTarget),
-                ) { Text(stringResource(R.string.action_back)) }
+                    modifier = Modifier.padding(start = spacing.s),
+                ) {
+                    Icon(painterResource(R.drawable.ic_back), contentDescription = stringResource(R.string.action_back))
+                }
             } else {
                 Spacer(Modifier.height(spacing.l))
             }

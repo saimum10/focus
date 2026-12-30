@@ -1,78 +1,79 @@
 package com.focus.app.ui.navigation
 
-import com.focus.app.ui.components.SectionCard
-import com.focus.app.ui.device.WebStatusRow
-import com.focus.app.ui.device.LimitStatusRow
-import com.focus.app.ui.device.ReelsStatusRow
-import kotlinx.coroutines.withContext
-import com.focus.app.domain.ScreenTimeReading
-import com.focus.app.domain.ScreenTimeSource
-import com.focus.app.ui.components.Hairline
-import com.focus.app.ui.device.AppManagerScreen
-import com.focus.app.ui.device.HealthScreen
-import com.focus.app.ui.device.LimitScreen
-import androidx.compose.ui.platform.LocalContext
-import com.focus.app.ui.device.ReelsScreen
-import com.focus.app.ui.device.WebEntry
-import com.focus.app.ui.device.WebFilterScreen
-import com.focus.app.ui.components.NavRow
-import com.focus.app.ui.kill.KillCard
-import com.focus.app.ui.kill.KillSettingsScreen
-import com.focus.app.ui.format.rememberNowMillis
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.runtime.rememberCoroutineScope
-import com.focus.app.domain.Appearance
-import com.focus.app.domain.RestrictionStatus
-import com.focus.app.ui.home.DeviceTabScreen
-import com.focus.app.ui.home.FocusTabScreen
-import java.io.IOException
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.Dispatchers
-import com.focus.app.domain.DeviceCapabilities
-import com.focus.app.ui.home.DashboardSection
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.produceState
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.IntOffset
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import com.focus.app.R
 import com.focus.app.domain.AllowedCandidatesSource
+import com.focus.app.domain.Appearance
+import com.focus.app.domain.DeviceCapabilities
 import com.focus.app.domain.FocusMode
 import com.focus.app.domain.ModeSupport
 import com.focus.app.domain.RecoveryController
 import com.focus.app.domain.RecoveryStatus
+import com.focus.app.domain.RestrictionStatus
+import com.focus.app.domain.ScreenTimeReading
+import com.focus.app.domain.ScreenTimeSource
 import com.focus.app.domain.SessionState
 import com.focus.app.domain.allowsNewSession
-import com.focus.app.ui.active.ActiveSessionScreen
 import com.focus.app.ui.FocusDependencies
+import com.focus.app.ui.active.ActiveSessionScreen
 import com.focus.app.ui.apps.AppSelectionScreen
 import com.focus.app.ui.apps.AppSelectionViewModel
 import com.focus.app.ui.components.FocusScreen
+import com.focus.app.ui.components.Hairline
+import com.focus.app.ui.components.NavRow
 import com.focus.app.ui.components.NoteText
+import com.focus.app.ui.components.SectionCard
 import com.focus.app.ui.confirm.ConfirmScreen
+import com.focus.app.ui.device.AppManagerScreen
+import com.focus.app.ui.device.HealthScreen
+import com.focus.app.ui.device.LimitScreen
+import com.focus.app.ui.device.LimitStatusRow
+import com.focus.app.ui.device.ReelsScreen
+import com.focus.app.ui.device.ReelsStatusRow
+import com.focus.app.ui.device.WebEntry
+import com.focus.app.ui.device.WebFilterScreen
+import com.focus.app.ui.device.WebStatusRow
 import com.focus.app.ui.duration.DurationScreen
 import com.focus.app.ui.emergency.EmergencyScreen
+import com.focus.app.ui.format.rememberNowMillis
 import com.focus.app.ui.guide.PermissionGuideScreen
 import com.focus.app.ui.history.HistoryScreen
+import com.focus.app.ui.home.DashboardSection
+import com.focus.app.ui.home.DeviceTabScreen
+import com.focus.app.ui.home.FocusTabScreen
 import com.focus.app.ui.home.HomeScreen
+import com.focus.app.ui.kill.KillCard
+import com.focus.app.ui.kill.KillSettingsScreen
 import com.focus.app.ui.mode.ModeScreen
 import com.focus.app.ui.onboarding.OnboardingScreen
 import com.focus.app.ui.recovery.AuditScreen
@@ -82,15 +83,19 @@ import com.focus.app.ui.recovery.TrustedPersonScreen
 import com.focus.app.ui.schedule.ScheduleScreen
 import com.focus.app.ui.settings.AppearanceScreen
 import com.focus.app.ui.settings.SettingsScreen
-import com.focus.app.ui.stats.StatsScreen
 import com.focus.app.ui.state.AppViewModel
 import com.focus.app.ui.state.AuditViewModel
 import com.focus.app.ui.state.ConfirmViewModel
 import com.focus.app.ui.state.HistoryViewModel
 import com.focus.app.ui.state.RecoveryViewModel
-import com.focus.app.ui.state.StatsViewModel
 import com.focus.app.ui.state.SessionDraftViewModel
+import com.focus.app.ui.state.StatsViewModel
 import com.focus.app.ui.state.TrustedPersonViewModel
+import com.focus.app.ui.stats.StatsScreen
+import java.io.IOException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Route names. New-session flow:
@@ -135,7 +140,7 @@ private fun rememberRecoveryStatus(recovery: RecoveryController): State<Recovery
     return produceState<RecoveryStatus?>(initialValue = null, tick) { value = recovery.status() }
 }
 
-private const val TRANSITION_MS = 250
+private const val TRANSITION_MS = 300
 
 /** Read again on every return, since provisioning and permissions change outside the app. */
 @Composable
@@ -203,22 +208,35 @@ fun FocusNavHost(
         openInFocus(FocusRoutes.MODE)
     }
 
-    // Short fade and slide. Compose scales these by the system animator setting, so
-    // "remove animations" turns them off. Tabs only fade.
+    // Pages move side by side (push): no shrinking and no overlap. Compose scales these by the
+    // system animator setting, so "remove animations" turns them off. Tabs only fade.
+    val push = tween<IntOffset>(TRANSITION_MS)
+    val fade = tween<Float>(TRANSITION_MS)
+    val popEnter: AnimatedContentTransitionScope<NavBackStackEntry>.() -> EnterTransition = {
+        if (initialState.destination.route in tabRoutes) fadeIn(fade)
+        else slideInHorizontally(push) { -it }
+    }
+    val popExit: AnimatedContentTransitionScope<NavBackStackEntry>.() -> ExitTransition = {
+        if (initialState.destination.route in tabRoutes) fadeOut(fade)
+        else slideOutHorizontally(push) { it }
+    }
     NavHost(
         navController = navController,
         startDestination = FocusRoutes.HOME,
         modifier = modifier,
         enterTransition = {
-            if (targetState.destination.route in tabRoutes) fadeIn(tween(TRANSITION_MS))
-            else fadeIn(tween(TRANSITION_MS)) + slideInHorizontally(tween(TRANSITION_MS)) { it / 10 }
+            if (targetState.destination.route in tabRoutes) fadeIn(fade)
+            else slideInHorizontally(push) { it }
         },
-        exitTransition = { fadeOut(tween(TRANSITION_MS)) },
-        popEnterTransition = { fadeIn(tween(TRANSITION_MS)) },
-        popExitTransition = {
-            if (initialState.destination.route in tabRoutes) fadeOut(tween(TRANSITION_MS))
-            else fadeOut(tween(TRANSITION_MS)) + slideOutHorizontally(tween(TRANSITION_MS)) { it / 10 }
+        exitTransition = {
+            if (targetState.destination.route in tabRoutes) fadeOut(fade)
+            else slideOutHorizontally(push) { -it }
         },
+        popEnterTransition = popEnter,
+        popExitTransition = popExit,
+        // The back swipe has its own pair; without these Navigation shrinks the page to 70%.
+        predictivePopEnterTransition = { popEnter() },
+        predictivePopExitTransition = { popExit() },
     ) {
 
         composable(FocusRoutes.HOME) {

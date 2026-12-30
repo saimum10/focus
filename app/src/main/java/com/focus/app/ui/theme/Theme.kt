@@ -103,7 +103,7 @@ fun accentColor(accent: AccentColor, dark: Boolean): Color {
 @Composable
 fun FocusTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
-    accent: AccentColor = AccentColor.Sage,
+    accent: AccentColor = AccentColor.Amber,
     compact: Boolean = false,
     content: @Composable () -> Unit,
 ) {
