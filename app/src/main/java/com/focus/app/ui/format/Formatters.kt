@@ -6,6 +6,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
@@ -56,7 +57,7 @@ fun is24Hour(): Boolean = DateFormat.is24HourFormat(LocalContext.current)
 fun formatMinuteOfDay(minuteOfDay: Int): String {
     val pattern = if (is24Hour()) "HH:mm" else "h:mm a"
     return LocalTime.of(minuteOfDay / 60, minuteOfDay % 60)
-        .format(DateTimeFormatter.ofPattern(pattern, Locale.getDefault()))
+        .format(DateTimeFormatter.ofPattern(pattern, LocalConfiguration.current.locales[0]))
 }
 
 /** "30 min", "2 h", "1 h 30 min". */
