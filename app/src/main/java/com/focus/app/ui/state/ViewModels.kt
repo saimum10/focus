@@ -1,5 +1,6 @@
 package com.focus.app.ui.state
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.focus.app.domain.AppSelectionRepository
@@ -99,23 +100,49 @@ class AppViewModel(
  * the exception: they come from [AppSelectionRepository], which persists them, so the
  * person's last choice is remembered and shown the next time.
  */
-class SessionDraftViewModel(selection: AppSelectionRepository) : ViewModel() {
-    private val base = MutableStateFlow(SessionDraft())
+class SessionDraftViewModel(
+    selection: AppSelectionRepository,
+    private val saved: SavedStateHandle = SavedStateHandle(),
+) : ViewModel() {
+    private val base = MutableStateFlow(restore())
 
     val draft: StateFlow<SessionDraft> = combine(base, selection.selectedPackages) { draft, selected ->
         draft.copy(selectedPackages = selected)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, SessionDraft())
 
     /** Starts a new draft. The remembered app selection is kept. */
-    fun reset() = base.update { SessionDraft() }
+    fun reset() = change { SessionDraft() }
 
-    fun setMode(mode: FocusMode) = base.update { it.copy(mode = mode) }
+    fun setMode(mode: FocusMode) = change { it.copy(mode = mode) }
 
-    fun setDuration(minutes: Int?) = base.update { it.copy(durationMinutes = minutes) }
+    fun setDuration(minutes: Int?) = change { it.copy(durationMinutes = minutes) }
 
-    fun toggleDay(day: DayOfWeek) = base.update {
+    fun toggleDay(day: DayOfWeek) = change {
         it.copy(scheduleDays = if (day in it.scheduleDays) it.scheduleDays - day else it.scheduleDays + day)
     }
 
-    fun setScheduleStart(minuteOfDay: Int) = base.update { it.copy(scheduleStartMinuteOfDay = minuteOfDay) }
+    fun setScheduleStart(minuteOfDay: Int) = change { it.copy(scheduleStartMinuteOfDay = minuteOfDay) }
+
+    /** Every change is also written to saved state, so it survives process death. */
+    private fun change(block: (SessionDraft) -> SessionDraft) {
+        base.update(block)
+        val value = base.value
+        saved["saved"] = true
+        saved["mode"] = value.mode?.name
+        saved["duration"] = value.durationMinutes
+        saved["days"] = value.scheduleDays.joinToString(",") { it.name }
+        saved["start"] = value.scheduleStartMinuteOfDay
+    }
+
+    private fun restore(): SessionDraft {
+        val fresh = SessionDraft()
+        if (saved.get<Boolean>("saved") != true) return fresh
+        return fresh.copy(
+            mode = FocusMode.entries.firstOrNull { it.name == saved.get<String>("mode") },
+            durationMinutes = saved.get<Int>("duration"),
+            scheduleDays = saved.get<String>("days").orEmpty().split(",")
+                .filter { it.isNotEmpty() }.map { DayOfWeek.valueOf(it) }.toSet(),
+            scheduleStartMinuteOfDay = saved.get<Int>("start") ?: fresh.scheduleStartMinuteOfDay,
+        )
+    }
 }

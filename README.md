@@ -8,6 +8,24 @@ Android focus and device-restriction app. Package `com.focus.app` · Kotlin · J
 
 **Status: NOT READY for release.** No APK has been built or device-tested. See [progress.txt](progress.txt) and [RELEASE_NOTES.md](RELEASE_NOTES.md).
 
+## One tap Kill (redesign Phase 3)
+
+"Kill all" on Home and the Device tab, a pinned Home screen shortcut and a Quick Settings tile all run one use case (`session/KillEngine`).
+
+- **Shizuku:** `am force-stop`, counted as closed only when the system then reports the package as stopped.
+- **Device Owner:** suspend, then release. Used only after "Test Device Owner method" (needs Shizuku once) showed on this system build that it ends processes. Suspensions are journaled first and released after a crash or restart.
+- **Never touched:** protected and "Always allowed" apps, apps already suspended, the live wallpaper, apps without a launcher icon. System apps only if turned on.
+- **Screen off (off by default):** a `specialUse` foreground service. Skipped during calls.
+- **New permissions:** `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_SPECIAL_USE`, `WAKE_LOCK`.
+
+Not verified on a device: see the checklist below.
+
+- [ ] Shizuku kill; whitelisted apps and the dialer keep running
+- [ ] Device Owner test result, then Device Owner kill with Shizuku stopped
+- [ ] Shortcut and tile, with and without confirmation
+- [ ] Screen-off kill, also after a restart and an app update
+- [ ] Release build (R8) starts and kills
+
 ## Recovery hardening (prompt.txt Phase 1)
 
 **Contract.** The stored session (end time on two clocks, boot counter, plan) and the write-ahead journal (changed packages, backend, previous Do Not Disturb state, session end, last release attempt; format version 3, versions 1 and 2 still read) are the only sources of truth. `DevicePolicyManager` is not a timer.
@@ -150,7 +168,7 @@ Dependency rule: `domain` depends on nothing. `data`, `device`, `session` and `r
 
 ## Permissions
 
-fOCUS itself declares one permission: `RECEIVE_BOOT_COMPLETED` (normal, install-time), to resume a session after a restart. There is no `INTERNET` permission, and CI fails the build if one appears.
+Besides the three used by Kill (see "One tap Kill"), fOCUS declares two permissions: `RECEIVE_BOOT_COMPLETED` (normal, install-time), to resume a session after a restart, and `PACKAGE_USAGE_STATS` (the person grants it under Usage access), only to show today’s screen time. There is no `INTERNET` permission, and CI fails the build if one appears.
 
 Libraries merge in more. Their source manifests (read on their main branches, not from a build of this app) list `WAKE_LOCK`, `ACCESS_NETWORK_STATE`, `RECEIVE_BOOT_COMPLETED` and `FOREGROUND_SERVICE` (WorkManager) and `moe.shizuku.manager.permission.API_V23` (Shizuku provider). AndroidX may also add an app-private receiver permission. The exact list for a build is in the CI run summary under "Merged permissions".
 
@@ -162,7 +180,7 @@ Flow: first launch shows a three-step introduction (purpose, limitations, privac
 
 State: the onboarding flag is stored with DataStore (local). The in-progress session draft lives in an activity-scoped ViewModel and is intentionally not persisted; only the chosen apps are persisted (see below).
 
-Design tokens: palette in `ui/theme/Color.kt` (spec colors plus two derived tokens: hairline and, for the light theme, a slightly darker secondary text color because the specified `#747B70` is below 4.5:1 for small text), type scale in `Type.kt`, spacing and shapes in `Spacing.kt`. Shared components are in `ui/components`. Text only: no decorative icons, gradients or shadows.
+Design tokens: palette in `ui/theme/Color.kt` (spec colors plus two derived tokens: hairline and, for the light theme, a slightly darker secondary text color because the specified `#747B70` is below 4.5:1 for small text), type scale in `Type.kt`, spacing and shapes in `Spacing.kt`. Shared components are in `ui/components`. Vector icons and flat cards; no gradients or shadows. Theme, accent color and layout density are chosen in Settings > Appearance.
 
 ## App discovery (Phase 3)
 
@@ -450,3 +468,29 @@ SPDX-License-Identifier: GPL-3.0-or-later
 - Home screen device queries run off the main thread.
 
 Not done: battery and memory measurement, large-list and database tests, dependency review, contrast/font-scale/orientation testing, merged-permission check.
+
+## Website blocking (redesign Phase 7)
+
+Device tab (and Home) > Website blocking. Needs **Device Owner** and Android 10+; Shizuku alone shows "Unsupported".
+
+- **DNS:** system Private DNS set to Cloudflare Family, AdGuard Family, CleanBrowsing Adult or your own hostname. The earlier setting is saved and put back on turn-off. If it was "Off", only "Automatic" can be restored (Android gives no API for Off).
+- **Chrome:** `URLBlocklist` (your sites), incognito off, built-in DoH off. Key types are read from the installed Chrome's restriction schema.
+- **Options:** lock Private DNS settings, suspend other browsers, lock VPN settings (off by default).
+- **Strict lock:** up to 30 days. Only stricter changes are accepted; date/time settings are locked. The only early exit is the trusted person's PIN (once per PIN), which can pause DNS for 10 minutes or end the lock. No PIN can be set while the lock runs.
+- Removing Device Owner turns the filter off first, and is refused during a Strict lock.
+- No filter is 100% effective: VPNs and apps with their own DNS can bypass it.
+
+Device checklist (none of this has been run on a device):
+
+1. Turn on with `example.com` in the list: it is blocked in Chrome (check `chrome://policy`); a known adult test domain of the chosen DNS provider does not resolve.
+2. Turn off: Private DNS returns to its earlier value, the Chrome list is gone, browsers open.
+3. Strict 1h: turn-off and site removal refused, Private DNS and date/time greyed out in Settings; still so after a reboot.
+4. Pause with PIN on a sign-in Wi-Fi: DNS returns after 10 minutes (may be a few minutes late, or at once when fOCUS is opened).
+5. With the VPN lock on, check that an existing always-on VPN still behaves as expected.
+
+## Release checklist (redesign Phase 9, none run on a device)
+
+1. `./gradlew lintDebug testDebugUnitTest assembleRelease`, signed with the same keystore as the installed app.
+2. Update over the old APK; then reboot with suspended and disabled apps, web filter, limit and an auto task set.
+3. Add the widget: status, countdown, Kill all.
+4. With a disabled app and web filter on, use "Remove Device Owner": app and DNS come back. It is refused during Strict.

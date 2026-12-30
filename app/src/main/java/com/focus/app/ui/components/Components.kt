@@ -1,6 +1,17 @@
 package com.focus.app.ui.components
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Switch
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -47,7 +58,7 @@ import com.focus.app.ui.theme.spacing
 
 /**
  * Standard screen frame: system insets, optional text "Back", scrolling content and an
- * optional pinned action area. No app bar, no icons, no shadows. Pass `scrollable = false`
+ * optional pinned action area. No app bar and no shadows. Pass `scrollable = false`
  * when the content hosts its own lazy list (which must not sit inside a scroll container).
  *
  * On wide windows (tablets, foldables, landscape) the content is centered and limited to
@@ -128,9 +139,10 @@ fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifi
 }
 
 @Composable
-fun SecondaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun SecondaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
     OutlinedButton(
         onClick = onClick,
+        enabled = enabled,
         shape = MaterialTheme.shapes.medium,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = modifier.fillMaxWidth().heightIn(min = 52.dp),
@@ -232,24 +244,104 @@ fun InfoRow(label: String, value: String) {
     }
 }
 
-/** Tappable settings-style row (text only, no chevron icon). */
+/** Tappable settings-style row with a chevron. */
 @Composable
 fun NavRow(title: String, supporting: String?, onClick: () -> Unit) {
     val spacing = MaterialTheme.spacing
-    Column(
+    Row(
         Modifier
             .fillMaxWidth()
             .clickable(role = Role.Button, onClick = onClick)
             .heightIn(min = spacing.touchTarget)
             .padding(vertical = spacing.m),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
+        RowText(title, supporting, Modifier.weight(1f))
+        Icon(
+            painterResource(R.drawable.ic_chevron),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** On/off row; the whole row toggles. [onLearnMore] adds a link under it. */
+@Composable
+fun SwitchRow(
+    title: String,
+    supporting: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    onLearnMore: () -> Unit,
+) {
+    val spacing = MaterialTheme.spacing
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
+            .padding(vertical = spacing.m),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RowText(title, supporting, Modifier.weight(1f).padding(end = spacing.m))
+        Switch(checked = checked, onCheckedChange = null)
+    }
+    TextButton(onClick = onLearnMore) { Text(stringResource(R.string.learn_more)) }
+}
+
+@Composable
+private fun RowText(title: String, supporting: String?, modifier: Modifier = Modifier) {
+    Column(modifier) {
+        Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
         if (supporting != null) {
             Text(
                 supporting,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = spacing.xs),
+            )
+        }
+    }
+}
+
+/** A heading and a flat card that groups related rows. */
+@Composable
+fun SectionCard(title: String, content: @Composable ColumnScope.() -> Unit) {
+    SectionLabel(title)
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        shape = MaterialTheme.shapes.large,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(horizontal = MaterialTheme.spacing.m), content = content)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun LearnMoreSheet(title: String, body: String, onDismiss: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            Modifier.verticalScroll(rememberScrollState()).padding(horizontal = MaterialTheme.spacing.l),
+        ) {
+            Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
+            Spacer(Modifier.height(MaterialTheme.spacing.m))
+            Paragraphs(body)
+            Spacer(Modifier.height(MaterialTheme.spacing.l))
+        }
+    }
+}
+
+/** Static placeholder rows shown while a list loads. */
+@Composable
+fun LoadingSkeleton(rows: Int = 6) {
+    val label = stringResource(R.string.home_loading)
+    Column(Modifier.fillMaxWidth().semantics { contentDescription = label }) {
+        repeat(rows) {
+            Box(
+                Modifier
+                    .padding(vertical = MaterialTheme.spacing.s)
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .background(MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.small),
             )
         }
     }

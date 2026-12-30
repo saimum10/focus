@@ -35,6 +35,7 @@ fun AuditType.textRes(): Int = when (this) {
     AuditType.RecoveryFailed -> R.string.audit_recovery_failed
     AuditType.RecoveryLocked -> R.string.audit_recovery_locked
     AuditType.ConfigPinFailed -> R.string.audit_config_pin_failed
+    AuditType.WebLockPinAccepted -> R.string.audit_web_pin
 }
 
 /** Whole minutes, rounded up, at least one: "Try again in 1 min" never reads "0 min". */

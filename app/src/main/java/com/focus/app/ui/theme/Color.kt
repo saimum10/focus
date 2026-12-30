@@ -45,3 +45,13 @@ internal object FocusPalette {
         const val Hairline: Long = 0xFFDFE1D6
     }
 }
+
+/** Accent choices as (light, dark) ARGB. Sage is the original primary. */
+internal object FocusAccents {
+    val Sage = FocusPalette.Light.Primary to FocusPalette.Dark.Primary
+    val Blue = 0xFF2F5F8F to 0xFFA8CBF0
+    val Teal = 0xFF1F6B63 to 0xFF93DCD2
+    val Violet = 0xFF66508F to 0xFFCFBCF5
+    val Amber = 0xFF7D5700 to 0xFFF3C969
+    val Rose = 0xFF9B3F5B to 0xFFF5B3C4
+}

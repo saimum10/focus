@@ -17,6 +17,8 @@ import com.focus.app.domain.InstalledAppsSource
 import com.focus.app.domain.ProtectedRoles
 import com.focus.app.domain.ProtectionPolicy
 import com.focus.app.domain.SystemActions
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -39,6 +41,11 @@ class PackageInstalledAppsSource(
     private val appContext = context.applicationContext
     private val packageManager: PackageManager = appContext.packageManager
 
+    // Only labels are cached (the slow part). Protection is recomputed on every load because
+    // roles and "Always allowed" change without any package change. sourceDir changes on
+    // every install or update, so an updated app gets a fresh label.
+    private val labels = ConcurrentHashMap<String, String>()
+
     override suspend fun loadApps(): List<DiscoveredApp> = withContext(Dispatchers.IO) {
         val roles = detectRoles().copy(alwaysAllowed = alwaysAllowed())
         val own = appContext.packageName
@@ -50,7 +57,9 @@ class PackageInstalledAppsSource(
                 val pkg = info.packageName
                 DiscoveredApp(
                     packageName = pkg,
-                    label = info.loadLabel(packageManager).toString().ifBlank { pkg },
+                    label = labels.getOrPut("$pkg|${info.sourceDir}|${Locale.getDefault()}") {
+                        info.loadLabel(packageManager).toString().ifBlank { pkg }
+                    },
                     protection = ProtectionPolicy.classify(pkg, own, roles),
                 )
             }

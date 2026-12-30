@@ -3,7 +3,9 @@ package com.focus.app
 import com.focus.app.domain.ProtectionSetting
 import android.app.Application
 import com.focus.app.data.DataStoreAppSelectionRepository
+import com.focus.app.data.DataStoreAppearanceRepository
 import com.focus.app.data.DataStoreAuditLog
+import com.focus.app.data.DataStoreKillRepository
 import com.focus.app.data.DataStoreOnboardingRepository
 import com.focus.app.data.DataStoreRecoveryRepository
 import com.focus.app.data.DataStoreRestrictionJournal
@@ -14,9 +16,13 @@ import com.focus.app.data.room.RoomSessionHistoryRepository
 import com.focus.app.device.AlarmWakeScheduler
 import com.focus.app.device.AndroidTimeSource
 import com.focus.app.device.AndroidDeviceControl
+import com.focus.app.device.AndroidKillDevice
+import com.focus.app.device.AndroidScreenOffKillControl
 import com.focus.app.device.PackageAppIconSource
 import com.focus.app.device.PackageInstalledAppsSource
+import com.focus.app.device.UsageStatsScreenTimeSource
 import com.focus.app.device.WorkManagerWakeScheduler
+import com.focus.app.domain.AppKillerHolder
 import com.focus.app.domain.MutableLockTaskSignal
 import com.focus.app.domain.RecoveryController
 import com.focus.app.domain.SessionController
@@ -25,6 +31,7 @@ import com.focus.app.domain.SessionState
 import com.focus.app.recovery.Pbkdf2PinHasher
 import com.focus.app.recovery.RecoveryService
 import com.focus.app.session.CompositeWakeScheduler
+import com.focus.app.session.KillEngine
 import com.focus.app.session.RestrictionCoordinator
 import com.focus.app.session.SessionEngine
 import com.focus.app.ui.FocusDependencies
@@ -43,7 +50,36 @@ import kotlinx.coroutines.launch
  * implementations. Manual wiring on purpose: a handful of dependencies do not justify a
  * DI framework.
  */
-class FocusApplication : Application(), SessionControllerHolder {
+class FocusApplication : Application(), SessionControllerHolder, AppKillerHolder, com.focus.app.domain.LimitHolder,
+    com.focus.app.domain.WebFilterHolder,
+    com.focus.app.domain.AutoHolder {
+    override val autoTasks by lazy {
+        com.focus.app.domain.AutoTasks(com.focus.app.device.AndroidAutoPlatform(this) { task ->
+            when (task.action) {
+                com.focus.app.domain.AutoAction.KillAll -> { appKiller.killAll(); true }
+                com.focus.app.domain.AutoAction.StartFocus -> sessionController.start(
+                    com.focus.app.domain.SessionPlan(com.focus.app.domain.FocusMode.FullFocus, emptySet(), task.minutes),
+                ) == com.focus.app.domain.StartResult.Started
+                com.focus.app.domain.AutoAction.BlockReels -> com.focus.app.device.AndroidReelsBlocker(this).let {
+                    it.serviceEnabled() && it.start(com.focus.app.domain.ReelsPlatform.entries.toSet(), task.minutes)
+                }
+            }
+        })
+    }
+
+    private val limitPlatform by lazy { com.focus.app.device.AndroidLimitPlatform(this, deviceControl) }
+    override val dailyLimit: com.focus.app.domain.DailyLimit by lazy {
+        com.focus.app.session.LimitEngine(installedApps, limitPlatform, restrictions)
+    }
+
+    private val webPlatform by lazy { com.focus.app.device.AndroidWebPlatform(this, deviceControl) }
+    private val webEngine by lazy {
+        com.focus.app.session.WebFilterEngine(
+            installedApps, webPlatform, restrictions, verifyPin = { recoveryController.verifyPin(it) },
+        )
+    }
+    override val webFilter: com.focus.app.domain.WebFilter get() = webEngine
+
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     private val database: FocusDatabase by lazy { FocusDatabase.create(this) }
@@ -54,10 +90,36 @@ class FocusApplication : Application(), SessionControllerHolder {
         PackageInstalledAppsSource(this) { alwaysAllowed.selectedPackages.first() }
     }
 
+    private val deviceControl by lazy { AndroidDeviceControl(this, lockTaskSignal) }
+    private val killRepository by lazy { DataStoreKillRepository(this) }
+    private val screenOffKill by lazy { AndroidScreenOffKillControl(this) }
+
+    override val appKiller: KillEngine by lazy {
+        KillEngine(
+            apps = installedApps,
+            device = AndroidKillDevice(this, deviceControl),
+            settings = killRepository,
+            journal = killRepository,
+            guard = restrictions,
+            scope = applicationScope,
+        )
+    }
+
+    fun startLimit() = com.focus.app.device.LimitService.start(this)
+
+    /** After a restart or update: release what a broken run left and restart the screen-off watcher. */
+    override suspend fun restoreKill() {
+        appKiller.recover()
+        if (limitPlatform.load().next.any { it > 0 } || limitPlatform.owned().isNotEmpty()) {
+            com.focus.app.device.LimitService.start(this)
+        }
+        screenOffKill.sync(killRepository.settings.first().autoOnScreenOff)
+    }
+
     /** Applies and removes the real restrictions; also what the UI asks about device capabilities. */
     private val restrictions: RestrictionCoordinator by lazy {
         RestrictionCoordinator(
-            device = AndroidDeviceControl(this, lockTaskSignal),
+            device = deviceControl,
             journal = DataStoreRestrictionJournal(this),
             protectionSetting = object : ProtectionSetting {
                 private val prefs get() = getSharedPreferences("protection", MODE_PRIVATE)
@@ -67,6 +129,13 @@ class FocusApplication : Application(), SessionControllerHolder {
             },
             apps = installedApps,
             time = AndroidTimeSource(this),
+            // Device Owner is not given up while the daily limit still holds apps.
+            beforeRelinquish = { appKiller.recover() && limitPlatform.owned().isEmpty() && webEngine.releaseAll() &&
+                dependencies.appManagement.let { manager ->
+                    manager.removed().filter { it.method == com.focus.app.domain.RemoveMethod.OwnerDisable }
+                        .map { manager.restore(it) }.all { it }
+                } },
+            otherOwned = { limitPlatform.owned() + webPlatform.ownedBrowsers() },
         )
     }
 
@@ -91,6 +160,7 @@ class FocusApplication : Application(), SessionControllerHolder {
             audit = DataStoreAuditLog(this),
             sessions = sessionController,
             time = AndroidTimeSource(this),
+            otherLock = { webPlatform.load().lock.remaining(webPlatform.now()) > 0 },
         )
     }
 
@@ -106,6 +176,23 @@ class FocusApplication : Application(), SessionControllerHolder {
             management = restrictions,
             lockTask = lockTaskSignal,
             recovery = recoveryController,
+            appearance = DataStoreAppearanceRepository(this),
+            screenTime = UsageStatsScreenTimeSource(this),
+            killer = appKiller,
+            dailyLimit = dailyLimit,
+            webFilter = webFilter,
+            autoTasks = autoTasks,
+            reels = com.focus.app.device.AndroidReelsBlocker(this),
+            appManagement = com.focus.app.session.AppManager(
+                installedApps,
+                com.focus.app.device.AndroidPackageOps(this, deviceControl),
+                com.focus.app.data.DataStoreRemovedApps(this),
+                AndroidKillDevice(this, deviceControl),
+                killRepository,
+                restrictions,
+            ),
+            killSettings = killRepository,
+            screenOffKill = screenOffKill,
         )
     }
 
@@ -113,6 +200,14 @@ class FocusApplication : Application(), SessionControllerHolder {
         super.onCreate()
         // Restore a stored session (process death, restart) as soon as the process exists.
         applicationScope.launch {
+            // Before the session: an app a broken Kill left suspended must not look like the person's own.
+            // Its own try, so a failure here never skips the session restore.
+            try {
+                restoreKill()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
             // An uncaught error here would end the process on every launch (a crash loop, on an
             // app that must never leave the device unusable). The next foreground reconcile
             // retries, and the engine never shows a session as running that it could not confirm.
@@ -120,6 +215,7 @@ class FocusApplication : Application(), SessionControllerHolder {
                 sessionController.reconcile()
                 // No session running after that: undo anything an earlier process left behind
                 // (a crash, a restart, a release that failed). A running session re-applied its own.
+                autoTasks.tick()
                 val state = sessionController.state.value
                 // Unreadable state may be a running session: the engine decides then, not this cleanup.
                 if (state !is SessionState.Active && state !is SessionState.RecoveryPending &&
@@ -127,6 +223,18 @@ class FocusApplication : Application(), SessionControllerHolder {
                 ) {
                     restrictions.releaseIfNotApplied()
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
+        }
+        applicationScope.launch {
+            sessionController.state.collect { com.focus.app.device.FocusWidget.update(this@FocusApplication) }
+        }
+        // Separate from the session restore: the DNS check needs the network and must not delay it.
+        applicationScope.launch {
+            try {
+                webFilter.reconcile()
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {

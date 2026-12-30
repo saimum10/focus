@@ -11,12 +11,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -27,6 +29,7 @@ import com.focus.app.domain.DiscoveredApp
 import com.focus.app.ui.components.BodyText
 import com.focus.app.ui.components.FocusScreen
 import com.focus.app.ui.components.FocusSearchField
+import com.focus.app.ui.components.LoadingSkeleton
 import com.focus.app.ui.components.NoteText
 import com.focus.app.ui.components.PrimaryButton
 import com.focus.app.ui.components.SecondaryButton
@@ -67,7 +70,7 @@ fun AppSelectionScreen(
     ) {
         if (note != null) NoteText(note)
         when (state) {
-            AppListUiState.Loading -> NoteText(stringResource(R.string.apps_loading))
+            AppListUiState.Loading -> LoadingSkeleton()
             AppListUiState.Failed -> {
                 BodyText(stringResource(R.string.apps_failed))
                 SecondaryButton(stringResource(R.string.apps_retry), onRetry)
@@ -155,6 +158,13 @@ private fun ColumnScope.LoadedContent(
                     generation = state.generation,
                     iconSource = iconSource,
                     supporting = app.protection?.let { stringResource(it.textRes()) },
+                    trailing = {
+                        Icon(
+                            painterResource(R.drawable.ic_lock),
+                            contentDescription = stringResource(R.string.locked),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    },
                 )
             }
         }

@@ -59,6 +59,29 @@ internal class ShizukuShell(
         run("stop", "for p in \"\$@\"; do am force-stop --user 0 \"\$p\" >/dev/null 2>&1 </dev/null; done", valid, STOP_TIMEOUT_SECONDS)
     }
 
+    /** Removes a system app for the main user, or brings it back. The caller reads the result back. */
+    fun systemPackage(name: String, restore: Boolean) {
+        require(PACKAGE_NAME.matches(name))
+        val verb = if (restore) "cmd package install-existing --user 0" else "pm uninstall --user 0"
+        run("package", "$verb \"$1\" 2>&1", listOf(name), BLOCK_TIMEOUT_SECONDS)
+    }
+
+    /** Process ids of [packages], including their `package:name` processes. */
+    fun processIds(packages: Set<String>): Map<String, Set<Int>> {
+        val lines = run("ps", "ps -A -o PID,NAME 2>/dev/null", emptyList(), VERIFY_TIMEOUT_SECONDS)
+            .lines().map { it.trim() }
+        // Without the header the listing failed, and "no process" must not be guessed from that.
+        if (lines.none { it.startsWith("PID") }) {
+            throw ShellException(ShizukuFailure.CommandFailed, "process list cannot be read")
+        }
+        val result = packages.associateWith { HashSet<Int>() }
+        for (line in lines) {
+            val pid = line.substringBefore(' ').toIntOrNull() ?: continue
+            result[line.substringAfter(' ').trim().substringBefore(':')]?.add(pid)
+        }
+        return result
+    }
+
     /** The subset of [packages] that is confirmed suspended for the main user. */
     fun suspendedAmong(packages: Set<String>): Set<String> {
         val valid = packages.filter { PACKAGE_NAME.matches(it) }

@@ -60,6 +60,8 @@ class RecoveryService(
     private val time: TimeSource,
     private val newId: () -> String = { UUID.randomUUID().toString() },
     private val hashContext: CoroutineContext = Dispatchers.Default,
+    /** A Strict lock outside sessions (websites): the trusted person cannot be changed while it runs. */
+    private val otherLock: () -> Boolean = { false },
 ) : RecoveryController {
 
     private val mutex = Mutex()
@@ -202,6 +204,20 @@ class RecoveryService(
         }
     }
 
+    override suspend fun verifyPin(pin: String): RecoveryResult = mutex.withLock {
+        // The PIN works once, and a running session would be left without its early exit.
+        if (!sessions.state.value.allowsNewSession) return@withLock RecoveryResult.SessionRunning
+        val record = load() ?: return@withLock RecoveryResult.StorageError
+        val config = record.config
+        val credential = config?.credential ?: return@withLock RecoveryResult.NotConfigured
+        val attempt = attemptPin(record, credential, pin, AuditType.RecoveryFailed, sessionId = null)
+        if (attempt is Attempt.Rejected) return@withLock attempt.result
+        val used = record.copy(config = config.copy(credential = null, removalWait = null), failedAttempts = 0, lock = null)
+        if (!save(used)) return@withLock RecoveryResult.StorageError
+        log(AuditType.WebLockPinAccepted)
+        RecoveryResult.Done
+    }
+
     // ---- Audit log ----------------------------------------------------------------------
 
     override fun auditEvents(limit: Int): Flow<List<AuditEvent>> = audit.observeRecent(limit)
@@ -259,7 +275,7 @@ class RecoveryService(
         return Attempt.Rejected(RecoveryResult.WrongPin(AttemptPolicy.freeAttemptsLeft(failed)))
     }
 
-    private fun isIdle(): Boolean = sessions.state.value.allowsNewSession
+    private fun isIdle(): Boolean = sessions.state.value.allowsNewSession && !otherLock()
 
     private fun validate(person: TrustedPerson, newPin: String?): InputProblem? =
         TrustedPersonPolicy.checkName(person.name)

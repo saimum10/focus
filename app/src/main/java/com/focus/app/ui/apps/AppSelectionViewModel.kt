@@ -2,7 +2,6 @@ package com.focus.app.ui.apps
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.focus.app.domain.AppIconSource
 import com.focus.app.domain.AppListLogic
 import com.focus.app.domain.AppSelectionRepository
 import com.focus.app.domain.DiscoveredApp
@@ -52,7 +51,6 @@ sealed interface AppListUiState {
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 class AppSelectionViewModel(
     private val source: InstalledAppsSource,
-    private val icons: AppIconSource,
     private val selection: AppSelectionRepository,
 ) : ViewModel() {
 
@@ -88,7 +86,8 @@ class AppSelectionViewModel(
     val uiState: StateFlow<AppListUiState> = combine(
         catalog,
         selection.selectedPackages,
-        _query,
+        // The text field reads [query] directly; only the filtering waits.
+        _query.debounce { if (it.isEmpty()) 0L else SEARCH_DEBOUNCE_MS },
         saveFailed,
     ) { catalog, selected, query, saveFailed ->
         when (catalog) {
@@ -139,7 +138,6 @@ class AppSelectionViewModel(
         val sorted = AppListLogic.sorted(apps)
         val selectable = AppListLogic.selectablePackages(sorted)
         knownSelectable = selectable
-        icons.invalidate()
         // Every device has at least fOCUS itself in the list; an empty result means the
         // query did not work, so the stored selection is left alone rather than wiped.
         if (sorted.isNotEmpty()) {
@@ -165,6 +163,7 @@ class AppSelectionViewModel(
 
     private companion object {
         const val REFRESH_DEBOUNCE_MS = 500L
+        const val SEARCH_DEBOUNCE_MS = 300L
         const val STOP_TIMEOUT_MS = 5_000L
     }
 }

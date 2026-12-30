@@ -87,4 +87,14 @@ class ShizukuShellTest {
         shell.startUnblockTimer(setOf(app), 60, setOf("no_control_apps", "evil"))
         assertEquals(listOf("sh", "60", "no_control_apps", app), commands.single().drop(3))
     }
+
+    @Test fun processIdsIncludeChildProcesses() {
+        output = "  PID NAME\n  10 $app\n  11 $app:remote\n  12 ${app}x"
+        assertEquals(mapOf(app to setOf(10, 11)), shell.processIds(setOf(app)))
+    }
+
+    @Test fun aFailedProcessListIsNotReadAsNoProcess() {
+        output = "ps: not allowed"
+        assertThrows(ShellException::class.java) { shell.processIds(setOf(app)) }
+    }
 }

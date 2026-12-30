@@ -51,10 +51,10 @@ class AndroidDeviceControl(
     private val nm: NotificationManager? = app.getSystemService(NotificationManager::class.java)
     private val admin = ComponentName(app, FocusDeviceAdminReceiver::class.java)
 
-    private val gateway = ShizukuGateway(app)
-    private val shizuku = ShizukuShell(gateway.transport, gateway::packageSuspended)
+    internal val gateway = ShizukuGateway(app)
+    internal val shizuku = ShizukuShell(gateway.transport, gateway::packageSuspended)
 
-    private fun isOwner(): Boolean =
+    internal fun isOwner(): Boolean =
         dpm?.let { it.isDeviceOwnerApp(app.packageName) && it.isAdminActive(admin) } == true
 
     /** What was already restricted before fOCUS set session protection; those are never cleared by fOCUS. */

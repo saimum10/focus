@@ -208,6 +208,7 @@ enum class AuditType {
     RecoveryFailed,
     RecoveryLocked,
     ConfigPinFailed,
+    WebLockPinAccepted,
 }
 
 data class AuditEvent(
@@ -294,6 +295,9 @@ interface RecoveryController {
 
     /** Back to Active; the restrictions never stopped. */
     suspend fun cancelRecovery()
+
+    /** Checks and uses up the PIN for an exit that is not a session (the website lock). */
+    suspend fun verifyPin(pin: String): RecoveryResult
 
     fun auditEvents(limit: Int): Flow<List<AuditEvent>>
 

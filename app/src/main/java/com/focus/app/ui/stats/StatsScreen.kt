@@ -21,6 +21,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.focus.app.R
 import com.focus.app.domain.FocusStats
+import com.focus.app.ui.components.LoadingSkeleton
 import com.focus.app.ui.components.FocusScreen
 import com.focus.app.ui.components.Hairline
 import com.focus.app.ui.components.InfoRow
@@ -47,7 +48,7 @@ fun StatsScreen(
 ) {
     FocusScreen(title = stringResource(R.string.stats_title), onBack = onBack) {
         when (state) {
-            StatsUiState.Loading -> NoteText(stringResource(R.string.home_loading))
+            StatsUiState.Loading -> LoadingSkeleton(4)
             StatsUiState.Failed -> {
                 NoteText(stringResource(R.string.stats_error))
                 SecondaryButton(stringResource(R.string.action_retry), onRetry)

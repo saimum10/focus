@@ -6,6 +6,7 @@ import com.focus.app.domain.CleanupInfo
 import com.focus.app.domain.DeploymentLevel
 import com.focus.app.domain.DebugLog
 import com.focus.app.domain.DeviceControl
+import com.focus.app.domain.DeviceGuard
 import com.focus.app.domain.DeviceManagement
 import com.focus.app.domain.EndReason
 import com.focus.app.domain.EnforcementResult
@@ -73,7 +74,10 @@ class RestrictionCoordinator(
     private val checkIntervalMillis: Long = 60_000L,
     blockUninstall: Boolean = true,
     private val protectionSetting: ProtectionSetting? = null,
-) : RestrictionEnforcer, DeviceManagement {
+    /** Releases what others (Kill) may have left suspended; false keeps Device Owner. */
+    private val beforeRelinquish: suspend () -> Boolean = { true },
+    private val otherOwned: () -> Set<String> = { emptySet() },
+) : RestrictionEnforcer, DeviceManagement, DeviceGuard {
 
     private val mutex = Mutex()
     private val fixedProtection = blockUninstall
@@ -223,7 +227,8 @@ class RestrictionCoordinator(
         if (prior.damaged) return EnforcementResult.Failed(EndReason.InternalError)
 
         // Provenance: what is already suspended and not in the journal is not ours to release later.
-        val candidates = wanted.suspend - prior.suspended
+        // What the daily limit holds is fOCUS's own, not the person's.
+        val candidates = wanted.suspend - prior.suspended - otherOwned()
         val foreign: Set<String> = if (candidates.isEmpty()) emptySet() else
             safelyOr<Set<String>?>(null) { device.suspendedAmong(candidates) }
                 ?: if (restoring) emptySet() else return EnforcementResult.Failed(EndReason.PolicyFailure)
@@ -789,7 +794,30 @@ class RestrictionCoordinator(
 
     // ---- management ---------------------------------------------------------------------
 
-    override suspend fun relinquishDeviceOwner(): Boolean = mutex.withLock {
+    override suspend fun <T> withOwnedSuspensions(block: suspend (Set<String>?) -> T): T = mutex.withLock {
+        withContext(io) {
+            val owned: Set<String>? = try {
+                val entry = journal.load()
+                if (entry?.damaged == true) {
+                    null
+                } else {
+                    val mine = applied?.let { it.suspended + it.refused - it.foreign }.orEmpty()
+                    entry?.suspended.orEmpty() + mine + leftover
+                }
+            } catch (_: IOException) {
+                null
+            }
+            block(owned)
+        }
+    }
+
+    override suspend fun relinquishDeviceOwner(): Boolean {
+        // Before the lock: the release takes the same lock.
+        if (!beforeRelinquish()) return false
+        return relinquishLocked()
+    }
+
+    private suspend fun relinquishLocked(): Boolean = mutex.withLock {
         withContext(io) {
             if (applied != null) return@withContext false
             if (!releaseLocked()) return@withContext false

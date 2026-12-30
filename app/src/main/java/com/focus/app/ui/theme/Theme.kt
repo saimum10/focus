@@ -8,6 +8,8 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import com.focus.app.domain.AccentColor
 
 // Flat design: every container role maps to the single Surface color, so no
 // default Material tint can leak in. Dynamic (wallpaper) color is intentionally
@@ -85,15 +87,36 @@ private val LightColors: ColorScheme = with(FocusPalette.Light) {
     )
 }
 
-/** Follows the system light/dark setting. Tokens: [FocusTypography], [FocusSpacing], [FocusShapes]. */
+fun accentColor(accent: AccentColor, dark: Boolean): Color {
+    val pair = when (accent) {
+        AccentColor.Sage -> FocusAccents.Sage
+        AccentColor.Blue -> FocusAccents.Blue
+        AccentColor.Teal -> FocusAccents.Teal
+        AccentColor.Violet -> FocusAccents.Violet
+        AccentColor.Amber -> FocusAccents.Amber
+        AccentColor.Rose -> FocusAccents.Rose
+    }
+    return Color(if (dark) pair.second else pair.first)
+}
+
+/** Light/dark, accent and density come from the saved [Appearance]. */
 @Composable
 fun FocusTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
+    accent: AccentColor = AccentColor.Sage,
+    compact: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    CompositionLocalProvider(LocalFocusSpacing provides FocusSpacing()) {
+    val primary = accentColor(accent, darkTheme)
+    val colors = (if (darkTheme) DarkColors else LightColors).copy(
+        primary = primary,
+        inversePrimary = primary,
+        tertiary = primary,
+    )
+    val spacing = if (compact) FocusSpacing(xs = 2.dp, s = 6.dp, m = 10.dp, l = 16.dp, xl = 24.dp) else FocusSpacing()
+    CompositionLocalProvider(LocalFocusSpacing provides spacing) {
         MaterialTheme(
-            colorScheme = if (darkTheme) DarkColors else LightColors,
+            colorScheme = colors,
             typography = FocusTypography,
             shapes = FocusShapes,
             content = content,

@@ -1,12 +1,17 @@
 package com.focus.app.ui
 
 import com.focus.app.domain.AppIconSource
+import com.focus.app.domain.AppKiller
+import com.focus.app.domain.KillSettingsRepository
+import com.focus.app.domain.ScreenOffKillControl
+import com.focus.app.domain.AppearanceRepository
 import com.focus.app.domain.AppSelectionRepository
 import com.focus.app.domain.DeviceManagement
 import com.focus.app.domain.InstalledAppsSource
 import com.focus.app.domain.LockTaskSignal
 import com.focus.app.domain.OnboardingRepository
 import com.focus.app.domain.RecoveryController
+import com.focus.app.domain.ScreenTimeSource
 import com.focus.app.domain.SessionController
 import com.focus.app.domain.SessionHistoryRepository
 
@@ -27,4 +32,14 @@ class FocusDependencies(
     val management: DeviceManagement,
     val lockTask: LockTaskSignal,
     val recovery: RecoveryController,
+    val appearance: AppearanceRepository,
+    val screenTime: ScreenTimeSource,
+    val killer: AppKiller,
+    val dailyLimit: com.focus.app.domain.DailyLimit,
+    val webFilter: com.focus.app.domain.WebFilter,
+    val autoTasks: com.focus.app.domain.AutoTasks,
+    val reels: com.focus.app.domain.ReelsBlocker,
+    val appManagement: com.focus.app.domain.AppManagement,
+    val killSettings: KillSettingsRepository,
+    val screenOffKill: ScreenOffKillControl,
 )

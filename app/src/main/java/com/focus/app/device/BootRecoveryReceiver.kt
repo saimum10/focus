@@ -3,7 +3,9 @@ package com.focus.app.device
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import com.focus.app.domain.AppKillerHolder
 import com.focus.app.domain.SessionControllerHolder
+import com.focus.app.domain.WebFilterHolder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -29,18 +31,21 @@ class BootRecoveryReceiver : BroadcastReceiver() {
             ACTION_WAKE,
             -> {
                 WorkManagerWakeScheduler.enqueueRecoveryNow(context)
-                reconcileNow(context)
+                reconcileNow(context, intent.action == Intent.ACTION_BOOT_COMPLETED)
             }
         }
     }
 
-    private fun reconcileNow(context: Context) {
+    private fun reconcileNow(context: Context, booted: Boolean) {
         val holder = context.applicationContext as? SessionControllerHolder ?: return
         val pending = goAsync()
         val scope = CoroutineScope(Dispatchers.Default)
         val work: Job = scope.launch {
             try {
+                (holder as? AppKillerHolder)?.restoreKill()
                 holder.sessionController.reconcile()
+                (holder as? com.focus.app.domain.AutoHolder)?.autoTasks?.tick(booted)
+                (holder as? WebFilterHolder)?.webFilter?.reconcile()
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {

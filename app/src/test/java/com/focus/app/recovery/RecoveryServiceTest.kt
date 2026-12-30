@@ -528,4 +528,18 @@ class RecoveryServiceTest {
         assertEquals(RecoveryResult.Done, r.service.clearAudit())
         assertTrue(r.audit.events.isEmpty())
     }
+
+    @Test
+    fun websiteLockPinWorksOnceAndBlocksANewPinWhileLocked() = runBlocking {
+        val rig = Rig(monday9)
+        rig.engine.reconcile()
+        rig.service.setUp(sam, pin)
+        assertEquals(RecoveryResult.Done, rig.service.verifyPin(pin))
+        assertEquals(RecoveryResult.NotConfigured, rig.service.verifyPin(pin))
+        val locked = RecoveryService(
+            repository = rig.repo, hasher = FakeHasher(), audit = rig.audit, sessions = rig.engine, time = rig.time,
+            newId = { "w" }, hashContext = EmptyCoroutineContext, otherLock = { true },
+        )
+        assertEquals(RecoveryResult.SessionRunning, locked.setUp(sam, pin))
+    }
 }

@@ -10,8 +10,14 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.focus.app.FocusApplication
 import kotlinx.coroutines.launch
+import java.io.IOException
 
 class MainActivity : ComponentActivity() {
+    override fun onStop() {
+        super.onStop()
+        com.focus.app.device.FocusWidget.update(this)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -23,6 +29,15 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 dependencies.lockTask.wanted.collect { wanted -> followLockTask(wanted) }
+            }
+        }
+        // A visible activity may always start the screen-off watcher, if the system refused it earlier.
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                try {
+                    app.restoreKill()
+                } catch (_: IOException) {
+                }
             }
         }
         setContent {
@@ -39,4 +54,9 @@ class MainActivity : ComponentActivity() {
             // Not permitted right now (not on the allowlist, or ownership is gone): nothing is shown as locked.
         }
     }
+}
+
+/** Starts the limit watcher through the composition root, so screens need no device import. */
+internal fun startLimitWatch(context: android.content.Context) {
+    (context.applicationContext as FocusApplication).startLimit()
 }

@@ -1,6 +1,34 @@
 package com.focus.app.ui.navigation
 
 import kotlinx.coroutines.withContext
+import com.focus.app.domain.ScreenTimeReading
+import com.focus.app.domain.ScreenTimeSource
+import com.focus.app.ui.kill.KillButton
+import com.focus.app.ui.device.AppManagerScreen
+import com.focus.app.ui.device.HealthScreen
+import com.focus.app.ui.device.LimitQuick
+import com.focus.app.ui.device.LimitScreen
+import androidx.compose.ui.platform.LocalContext
+import com.focus.app.ui.device.ReelsQuick
+import com.focus.app.ui.device.ReelsScreen
+import com.focus.app.ui.device.WebEntry
+import com.focus.app.ui.device.WebFilterScreen
+import com.focus.app.ui.components.NavRow
+import com.focus.app.ui.kill.KillCard
+import com.focus.app.ui.kill.KillSettingsScreen
+import com.focus.app.ui.format.rememberNowMillis
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.runtime.rememberCoroutineScope
+import com.focus.app.domain.Appearance
+import com.focus.app.domain.RestrictionStatus
+import com.focus.app.ui.home.DeviceTabScreen
+import com.focus.app.ui.home.FocusTabScreen
+import java.io.IOException
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import com.focus.app.domain.DeviceCapabilities
 import com.focus.app.ui.home.DashboardSection
@@ -23,7 +51,6 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
-import androidx.navigation.compose.rememberNavController
 import com.focus.app.R
 import com.focus.app.domain.AllowedCandidatesSource
 import com.focus.app.domain.FocusMode
@@ -69,6 +96,9 @@ import com.focus.app.ui.state.TrustedPersonViewModel
 object FocusRoutes {
     const val ONBOARDING = "onboarding"
     const val HOME = "home"
+    const val FOCUS = "focus"
+    const val DEVICE = "device"
+    const val KILL_SETTINGS = "kill_settings"
     const val MODE = "mode"
     const val APPS = "apps"
     const val ALLOWED = "allowed"
@@ -101,6 +131,38 @@ private fun rememberRecoveryStatus(recovery: RecoveryController): State<Recovery
     return produceState<RecoveryStatus?>(initialValue = null, tick) { value = recovery.status() }
 }
 
+private const val TRANSITION_MS = 250
+
+/** Read again on every return, since provisioning and permissions change outside the app. */
+@Composable
+private fun rememberCapabilities(
+    dependencies: FocusDependencies,
+    state: SessionState,
+    status: RestrictionStatus,
+): State<DeviceCapabilities?> {
+    var resumes by remember { mutableIntStateOf(0) }
+    LifecycleResumeEffect(Unit) {
+        resumes++
+        onPauseOrDispose {}
+    }
+    // Binder and PackageManager calls stay off the main thread.
+    return produceState<DeviceCapabilities?>(null, resumes, state, status) {
+        value = withContext(Dispatchers.IO) { dependencies.management.capabilities() }
+    }
+}
+
+/** Re-read on every return (the permission is granted outside the app) and once a minute. */
+@Composable
+private fun rememberScreenTime(source: ScreenTimeSource): State<ScreenTimeReading?> {
+    var resumes by remember { mutableIntStateOf(0) }
+    LifecycleResumeEffect(Unit) {
+        resumes++
+        onPauseOrDispose {}
+    }
+    val minute by rememberNowMillis(60_000L)
+    return produceState<ScreenTimeReading?>(null, resumes, minute) { value = source.today() }
+}
+
 /** Whether a session could be ended early right now: null while unknown. */
 private fun RecoveryStatus?.canEndEarly(): Boolean? = when (this) {
     null -> null
@@ -120,25 +182,40 @@ fun FocusNavHost(
     appViewModel: AppViewModel,
     draftViewModel: SessionDraftViewModel,
     dependencies: FocusDependencies,
-    startDestination: String,
+    navController: NavHostController,
     modifier: Modifier = Modifier,
-    navController: NavHostController = rememberNavController(),
 ) {
     val back: () -> Unit = { navController.popBackStack() }
+    val scope = rememberCoroutineScope()
+    val tabRoutes = remember { Tab.entries.map { it.route }.toSet() }
+    // Opens the Focus tab at its root and pushes [route] on it.
+    val openInFocus: (String) -> Unit = { route ->
+        navController.openTab(FocusRoutes.FOCUS, restore = false)
+        navController.navigate(route)
+    }
+    val newSession: () -> Unit = {
+        draftViewModel.reset()
+        appViewModel.beginConfiguring()
+        openInFocus(FocusRoutes.MODE)
+    }
 
-    NavHost(navController = navController, startDestination = startDestination, modifier = modifier) {
-
-        composable(FocusRoutes.ONBOARDING) {
-            OnboardingScreen(
-                onFinish = {
-                    appViewModel.completeOnboarding()
-                    navController.navigate(FocusRoutes.HOME) {
-                        popUpTo(navController.graph.id) { inclusive = true }
-                        launchSingleTop = true
-                    }
-                },
-            )
-        }
+    // Short fade and slide. Compose scales these by the system animator setting, so
+    // "remove animations" turns them off. Tabs only fade.
+    NavHost(
+        navController = navController,
+        startDestination = FocusRoutes.HOME,
+        modifier = modifier,
+        enterTransition = {
+            if (targetState.destination.route in tabRoutes) fadeIn(tween(TRANSITION_MS))
+            else fadeIn(tween(TRANSITION_MS)) + slideInHorizontally(tween(TRANSITION_MS)) { it / 10 }
+        },
+        exitTransition = { fadeOut(tween(TRANSITION_MS)) },
+        popEnterTransition = { fadeIn(tween(TRANSITION_MS)) },
+        popExitTransition = {
+            if (initialState.destination.route in tabRoutes) fadeOut(tween(TRANSITION_MS))
+            else fadeOut(tween(TRANSITION_MS)) + slideOutHorizontally(tween(TRANSITION_MS)) { it / 10 }
+        },
+    ) {
 
         composable(FocusRoutes.HOME) {
             val state by appViewModel.sessionState.collectAsStateWithLifecycle()
@@ -146,33 +223,89 @@ fun FocusNavHost(
             // Coming back here from the setup flow ends the "configuring" state.
             LaunchedEffect(Unit) { appViewModel.cancelConfiguring() }
             val status by dependencies.management.status.collectAsStateWithLifecycle()
-            val draft by draftViewModel.draft.collectAsStateWithLifecycle()
-            // Read again on every return, since provisioning and permissions change outside the app.
-            var resumes by remember { mutableIntStateOf(0) }
-            LifecycleResumeEffect(Unit) {
-                resumes++
-                onPauseOrDispose {}
-            }
-            // Binder and PackageManager calls stay off the main thread.
-            val caps by produceState<DeviceCapabilities?>(null, resumes, state, status) {
-                value = withContext(Dispatchers.IO) { dependencies.management.capabilities() }
-            }
+            val caps by rememberCapabilities(dependencies, state, status)
+            val screenTime by rememberScreenTime(dependencies.screenTime)
             HomeScreen(
-                dashboard = { caps?.let { DashboardSection(it, status, draft.selectedPackages.size) } },
                 state = state,
                 recovery = report,
+                caps = caps,
+                status = status,
+                screenTime = screenTime,
                 onRecoveryStatus = { navController.navigate(FocusRoutes.STATUS) },
                 remainingMillis = appViewModel::remainingMillis,
+                onNewSession = newSession,
+                onViewSession = { openInFocus(FocusRoutes.ACTIVE) },
+                onDismiss = appViewModel::acknowledge,
+                onEmergency = { navController.navigate(FocusRoutes.EMERGENCY) },
+                onOpenDevice = { navController.openTab(FocusRoutes.DEVICE) },
+                killControl = {
+                    KillButton(dependencies.killer, dependencies.killSettings)
+                    ReelsQuick(dependencies.reels) { navController.navigate("reels") }
+                    LimitQuick(dependencies.dailyLimit) { navController.navigate("limit") }
+                    WebEntry(dependencies.webFilter) { navController.navigate("web") }
+                },
+            )
+        }
+
+        composable(FocusRoutes.FOCUS) {
+            val state by appViewModel.sessionState.collectAsStateWithLifecycle()
+            LaunchedEffect(Unit) { appViewModel.cancelConfiguring() }
+            FocusTabScreen(
+                sessionRunning = state is SessionState.Active || state is SessionState.RecoveryPending,
+                canStart = state.allowsNewSession,
                 onNewSession = {
                     draftViewModel.reset()
                     appViewModel.beginConfiguring()
                     navController.navigate(FocusRoutes.MODE)
                 },
                 onViewSession = { navController.navigate(FocusRoutes.ACTIVE) },
-                onDismiss = appViewModel::acknowledge,
-                onSettings = { navController.navigate(FocusRoutes.SETTINGS) },
-                onEmergency = { navController.navigate(FocusRoutes.EMERGENCY) },
+                onOpenHistory = { navController.navigate(FocusRoutes.HISTORY) },
+                onOpenStats = { navController.navigate(FocusRoutes.STATS) },
             )
+        }
+
+        composable(FocusRoutes.DEVICE) {
+            val state by appViewModel.sessionState.collectAsStateWithLifecycle()
+            val status by dependencies.management.status.collectAsStateWithLifecycle()
+            val draft by draftViewModel.draft.collectAsStateWithLifecycle()
+            val caps by rememberCapabilities(dependencies, state, status)
+            DeviceTabScreen(
+                onOpenGuide = { navController.navigate(FocusRoutes.GUIDE) },
+                kill = {
+                    KillCard(dependencies.killer, dependencies.killSettings) {
+                        navController.navigate(FocusRoutes.KILL_SETTINGS)
+                    }
+                    NavRow(stringResource(R.string.manager_title), null) { navController.navigate("apps_manager") }
+                    NavRow(stringResource(R.string.health_title), null) { navController.navigate("health") }
+                    NavRow(stringResource(R.string.reels_title), null) { navController.navigate("reels") }
+                    WebEntry(dependencies.webFilter) { navController.navigate("web") }
+                    NavRow(stringResource(R.string.auto_title), null) { navController.navigate("auto") }
+                },
+                status = { caps?.let { DashboardSection(it, status, draft.selectedPackages.size) } },
+            )
+        }
+
+        composable(FocusRoutes.KILL_SETTINGS) {
+            KillSettingsScreen(
+                settings = dependencies.killSettings,
+                screenOff = dependencies.screenOffKill,
+                onOpenWhitelist = { navController.navigate(FocusRoutes.ALLOWED) },
+                onBack = back,
+            )
+        }
+
+        composable("apps_manager") { AppManagerScreen(dependencies.appManagement, back) }
+        composable("reels") { ReelsScreen(dependencies.reels, back) }
+        composable("web") { WebFilterScreen(dependencies.webFilter, dependencies.recovery, back) }
+        composable("limit") {
+            val context = LocalContext.current
+            LimitScreen(dependencies.dailyLimit, { com.focus.app.ui.startLimitWatch(context) }, back)
+        }
+        composable("auto") { com.focus.app.ui.device.AutoTaskScreen(dependencies.autoTasks, back) }
+        composable("health") { HealthScreen(dependencies.appManagement, back) }
+
+        composable(FocusRoutes.ONBOARDING) {
+            OnboardingScreen(onFinish = back)
         }
 
         composable(FocusRoutes.MODE) {
@@ -197,7 +330,7 @@ fun FocusNavHost(
             val appsViewModel: AppSelectionViewModel = viewModel(
                 factory = viewModelFactory {
                     initializer {
-                        AppSelectionViewModel(dependencies.installedApps, dependencies.appIcons, dependencies.appSelection)
+                        AppSelectionViewModel(dependencies.installedApps, dependencies.appSelection)
                     }
                 },
             )
@@ -233,7 +366,6 @@ fun FocusNavHost(
                         initializer {
                             AppSelectionViewModel(
                                 AllowedCandidatesSource(dependencies.installedApps),
-                                dependencies.appIcons,
                                 dependencies.alwaysAllowed,
                             )
                         }
@@ -342,7 +474,18 @@ fun FocusNavHost(
 
         composable(FocusRoutes.SETTINGS) {
             var protection by remember { mutableStateOf(dependencies.management.sessionProtection) }
+            val appearance by dependencies.appearance.appearance.collectAsStateWithLifecycle(Appearance())
             SettingsScreen(
+                appearance = appearance,
+                onAppearanceChange = { value ->
+                    scope.launch {
+                        // A failed write leaves the old theme showing, which is the truth.
+                        try {
+                            dependencies.appearance.save(value)
+                        } catch (_: IOException) {
+                        }
+                    }
+                },
                 protectionEnabled = protection,
                 onToggleProtection = {
                     dependencies.management.sessionProtection = !protection
@@ -350,14 +493,11 @@ fun FocusNavHost(
                 },
                 onOpenGuide = { navController.navigate(FocusRoutes.GUIDE) },
                 onOpenIntro = { navController.navigate(FocusRoutes.ONBOARDING) },
-                onOpenHistory = { navController.navigate(FocusRoutes.HISTORY) },
-                onOpenStats = { navController.navigate(FocusRoutes.STATS) },
                 onOpenEmergency = { navController.navigate(FocusRoutes.EMERGENCY) },
                 onOpenTrusted = { navController.navigate(FocusRoutes.TRUSTED) },
                 onOpenAllowed = { navController.navigate(FocusRoutes.ALLOWED) },
                 onOpenAudit = { navController.navigate(FocusRoutes.AUDIT) },
                 onOpenRecoveryStatus = { navController.navigate(FocusRoutes.STATUS) },
-                onBack = back,
             )
         }
 

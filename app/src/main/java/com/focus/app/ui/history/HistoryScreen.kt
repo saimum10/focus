@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import com.focus.app.R
 import com.focus.app.domain.FinishedSession
+import com.focus.app.ui.components.LoadingSkeleton
 import com.focus.app.ui.components.FocusScreen
 import com.focus.app.ui.components.Hairline
 import com.focus.app.ui.components.NoteText
@@ -44,7 +45,7 @@ fun HistoryScreen(
     ) {
         if (clearFailed) NoteText(stringResource(R.string.history_clear_failed))
         when (state) {
-            HistoryUiState.Loading -> NoteText(stringResource(R.string.home_loading))
+            HistoryUiState.Loading -> LoadingSkeleton(4)
             HistoryUiState.Failed -> {
                 NoteText(stringResource(R.string.history_error))
                 SecondaryButton(stringResource(R.string.action_retry), onRetry)

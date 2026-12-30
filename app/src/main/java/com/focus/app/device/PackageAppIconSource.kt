@@ -24,14 +24,16 @@ class PackageAppIconSource(context: Context) : AppIconSource {
 
     override suspend fun loadIcon(packageName: String, sizePx: Int): AppIconBitmap? {
         if (sizePx <= 0) return null
-        val key = "$packageName@$sizePx"
-        cache.get(key)?.let { return it }
         return withContext(Dispatchers.IO) {
-            val drawable = try {
-                packageManager.getApplicationIcon(packageName)
+            val info = try {
+                packageManager.getApplicationInfo(packageName, 0)
             } catch (_: PackageManager.NameNotFoundException) {
                 return@withContext null
             }
+            // sourceDir changes with every update, so an old icon is never reused.
+            val key = "$packageName@$sizePx@${info.sourceDir}"
+            cache.get(key)?.let { return@withContext it }
+            val drawable = packageManager.getApplicationIcon(info)
             val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
             try {
                 drawable.setBounds(0, 0, sizePx, sizePx)
