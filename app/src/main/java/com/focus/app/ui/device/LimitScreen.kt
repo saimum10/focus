@@ -9,6 +9,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import com.focus.app.R
 import com.focus.app.domain.*
@@ -18,7 +19,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.DayOfWeek
 import java.time.format.TextStyle
-import java.util.Locale
 
 @Composable
 private fun status(limit: DailyLimit, saves: Int) = produceState<LimitStatus?>(null, saves) {
@@ -40,6 +40,7 @@ fun LimitQuick(limit: DailyLimit, onOpen: () -> Unit) {
 
 @Composable
 fun LimitScreen(limit: DailyLimit, onSaved: () -> Unit, onBack: () -> Unit) {
+    val locale = LocalConfiguration.current.locales[0]
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var saves by remember { mutableIntStateOf(0) }
@@ -85,7 +86,7 @@ fun LimitScreen(limit: DailyLimit, onSaved: () -> Unit, onBack: () -> Unit) {
         ChipFlow {
             DayOfWeek.entries.forEachIndexed { i, d ->
                 val set = s?.next?.get(i) ?: 0
-                val name = d.getDisplayName(TextStyle.SHORT, Locale.getDefault())
+                val name = d.getDisplayName(TextStyle.SHORT, locale)
                 FocusChip(if (set > 0) "$name $set" else name, day == i) {
                     day = i
                     text = ""

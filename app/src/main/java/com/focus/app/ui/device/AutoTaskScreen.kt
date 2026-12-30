@@ -2,6 +2,7 @@ package com.focus.app.ui.device
 
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import com.focus.app.R
 import com.focus.app.domain.*
@@ -9,7 +10,6 @@ import com.focus.app.ui.components.*
 import java.time.DayOfWeek
 import java.time.format.TextStyle
 import java.util.Date
-import java.util.Locale
 import kotlinx.coroutines.launch
 
 private fun AutoAction.label() = when (this) {
@@ -20,6 +20,7 @@ private fun AutoAction.label() = when (this) {
 
 @Composable
 fun AutoTaskScreen(tasks: AutoTasks, onBack: () -> Unit) {
+    val locale = LocalConfiguration.current.locales[0]
     val scope = rememberCoroutineScope()
     var list by remember { mutableStateOf(tasks.list()) }
     var trigger by remember { mutableStateOf(AutoTrigger.Time) }
@@ -53,7 +54,7 @@ fun AutoTaskScreen(tasks: AutoTasks, onBack: () -> Unit) {
             OutlinedTextField(time, { time = it.take(5) }, label = { Text("HH:MM") }, singleLine = true)
             ChipFlow {
                 DayOfWeek.entries.forEach { d ->
-                    FocusChip(d.getDisplayName(TextStyle.SHORT, Locale.getDefault()), d.value in days) {
+                    FocusChip(d.getDisplayName(TextStyle.SHORT, locale), d.value in days) {
                         days = if (d.value in days) days - d.value else days + d.value
                     }
                 }

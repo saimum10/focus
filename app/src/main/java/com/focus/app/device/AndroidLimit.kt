@@ -66,9 +66,9 @@ class AndroidLimitPlatform(context: Context, private val control: AndroidDeviceC
         val e = UsageEvents.Event()
         while (events.getNextEvent(e)) {
             val resumed = when (e.eventType) {
-                1 -> true // resumed
-                2, 23 -> false // paused, stopped
-                16, 26 -> null // screen off, shutdown
+                UsageEvents.Event.ACTIVITY_RESUMED -> true
+                UsageEvents.Event.ACTIVITY_PAUSED, UsageEvents.Event.ACTIVITY_STOPPED -> false
+                UsageEvents.Event.SCREEN_NON_INTERACTIVE, UsageEvents.Event.DEVICE_SHUTDOWN -> null
                 else -> continue
             }
             result += LimitEvent(e.timeStamp, "${e.packageName}/${e.className}", e.packageName.orEmpty(), resumed)
