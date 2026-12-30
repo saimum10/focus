@@ -1,5 +1,7 @@
 package com.focus.app.ui.device
 
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.getValue
 import android.Manifest
 import android.content.Intent
 import android.os.Build
@@ -29,13 +31,17 @@ private fun status(limit: DailyLimit, saves: Int) = produceState<LimitStatus?>(n
 }
 
 @Composable
-fun LimitQuick(limit: DailyLimit, onOpen: () -> Unit) {
+fun LimitStatusRow(limit: DailyLimit) {
     val s = status(limit, 0).value
-    SecondaryButton(stringResource(R.string.limit_title), onOpen)
-    if (s != null && s.minutes > 0) {
-        if (s.usedMillis == null) NoteText(stringResource(R.string.limit_no_access))
-        else if (s.blocked) NoteText(stringResource(R.string.limit_reached))
+    val used = s?.usedMillis
+    val value = when {
+        s == null -> stringResource(R.string.home_loading)
+        s.minutes <= 0 -> stringResource(R.string.state_not_set)
+        used == null -> stringResource(R.string.limit_no_access)
+        s.blocked -> stringResource(R.string.limit_reached)
+        else -> stringResource(R.string.state_used_of, formatDurationMillis(used), formatDurationMillis(s.minutes * 60_000L))
     }
+    InfoRow(stringResource(R.string.limit_title), value)
 }
 
 @Composable

@@ -52,6 +52,6 @@ fun ModeScreen(
                 onClick = { onSelect(mode) },
             )
         }
-        NoteText(stringResource(R.string.mode_enforcement_note))
+        NoteText(stringResource(R.string.mode_enforcement_note), collapse = true)
     }
 }

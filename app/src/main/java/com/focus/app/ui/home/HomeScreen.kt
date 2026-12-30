@@ -39,6 +39,7 @@ import com.focus.app.domain.RunningSession
 import com.focus.app.domain.SessionOutcome
 import com.focus.app.domain.SessionState
 import com.focus.app.ui.components.FocusScreen
+import com.focus.app.ui.components.Hairline
 import com.focus.app.ui.components.InfoRow
 import com.focus.app.ui.components.NoteText
 import com.focus.app.ui.components.PrimaryButton
@@ -66,20 +67,13 @@ fun HomeScreen(
     onViewSession: () -> Unit,
     onDismiss: () -> Unit,
     onEmergency: () -> Unit,
-    onOpenDevice: () -> Unit,
-    killControl: @Composable () -> Unit,
+    blockingStatus: @Composable () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     FocusScreen(
         title = stringResource(R.string.app_name),
         onBack = null,
         modifier = modifier,
-        actions = {
-            if (recovery.needsAttention) {
-                SecondaryButton(stringResource(R.string.status_title), onRecoveryStatus)
-            }
-            SecondaryButton(stringResource(R.string.home_emergency), onEmergency)
-        },
     ) {
         if (recovery.needsAttention) NoteText(stringResource(R.string.home_needs_recovery))
         SectionCard(stringResource(R.string.home_session)) {
@@ -120,10 +114,12 @@ fun HomeScreen(
         SectionCard(stringResource(R.string.quick_controls)) {
             Spacer(Modifier.height(MaterialTheme.spacing.m))
             PrimaryButton(stringResource(R.string.quick_start), onNewSession, enabled = state.allowsNewSession)
-            killControl()
+            Spacer(Modifier.height(MaterialTheme.spacing.m))
         }
 
-        SectionCard(stringResource(R.string.dash_heading)) {
+        SectionCard(stringResource(R.string.home_protection)) {
+            blockingStatus()
+            Hairline()
             val badge = when (caps?.let { ownerBadge(it, status) }) {
                 null -> R.string.home_loading
                 OwnerBadge.Active -> R.string.dash_owner_active
@@ -131,10 +127,18 @@ fun HomeScreen(
                 OwnerBadge.AdminOnly -> R.string.dash_owner_admin_only
                 OwnerBadge.NotProvisioned -> R.string.dash_owner_none
             }
-            NavRow(stringResource(R.string.dash_owner), stringResource(badge), onOpenDevice)
+            InfoRow(stringResource(R.string.dash_owner), stringResource(badge))
         }
 
         ScreenTimeCard(screenTime)
+
+        // Part of the page, so these scroll with it instead of staying pinned at the bottom.
+        Spacer(Modifier.height(MaterialTheme.spacing.m))
+        if (recovery.needsAttention) {
+            SecondaryButton(stringResource(R.string.status_title), onRecoveryStatus)
+            Spacer(Modifier.height(MaterialTheme.spacing.s))
+        }
+        SecondaryButton(stringResource(R.string.home_emergency), onEmergency)
     }
 }
 

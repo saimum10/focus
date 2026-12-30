@@ -1,5 +1,8 @@
 package com.focus.app.ui.guide
 
+import com.focus.app.ui.components.SectionCard
+import com.focus.app.ui.components.NavRow
+import com.focus.app.ui.components.LearnMoreSheet
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -57,6 +60,8 @@ fun PermissionGuideScreen(
     }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    var topic by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    topic?.let { (title, body) -> LearnMoreSheet(stringResource(title), stringResource(body)) { topic = null } }
     var releaseFailed by remember { mutableStateOf(false) }
 
     FocusScreen(title = stringResource(R.string.guide_title), onBack = onBack) {
@@ -110,14 +115,16 @@ fun PermissionGuideScreen(
             ),
         )
         if (caps.notificationControlAvailable && !caps.notificationControlGranted) {
-            NoteText(stringResource(R.string.guide_notification_note))
+            NoteText(stringResource(R.string.guide_notification_note), collapse = true)
             SecondaryButton(stringResource(R.string.guide_notification_action), { openNotificationAccess(context) })
         }
 
         if (!owner) {
             Hairline()
             SectionLabel(stringResource(R.string.guide_shizuku_heading))
-            Paragraphs(stringResource(R.string.guide_shizuku_body))
+            NavRow(stringResource(R.string.guide_shizuku_how), null) {
+                topic = R.string.guide_shizuku_heading to R.string.guide_shizuku_body
+            }
             when (caps.shizuku) {
                 ShizukuState.NotRunning -> {
                     NoteText(stringResource(R.string.guide_shizuku_note_not_running))
@@ -159,19 +166,27 @@ fun PermissionGuideScreen(
 
         if (caps.shizukuDetails.isNotEmpty()) {
             SectionLabel(stringResource(R.string.guide_shizuku_details_heading))
-            NoteText(caps.shizukuDetails)
+            NoteText(caps.shizukuDetails, collapse = true)
             SecondaryButton(stringResource(R.string.guide_log_copy_action), { copyLog(context, caps.shizukuDetails) })
         }
 
         Hairline()
-        SectionLabel(stringResource(R.string.guide_permissions_heading))
-        Paragraphs(stringResource(R.string.guide_permissions_body))
-        SectionLabel(stringResource(R.string.guide_managed_heading))
-        Paragraphs(stringResource(R.string.guide_managed_body))
-        if (!owner) {
-            SectionLabel(stringResource(R.string.guide_setup_heading))
-            Paragraphs(stringResource(R.string.guide_setup_body))
-        } else {
+        SectionCard(stringResource(R.string.guide_details)) {
+            NavRow(stringResource(R.string.guide_permissions_heading), null) {
+                topic = R.string.guide_permissions_heading to R.string.guide_permissions_body
+            }
+            Hairline()
+            NavRow(stringResource(R.string.guide_managed_heading), null) {
+                topic = R.string.guide_managed_heading to R.string.guide_managed_body
+            }
+            if (!owner) {
+                Hairline()
+                NavRow(stringResource(R.string.guide_setup_heading), null) {
+                    topic = R.string.guide_setup_heading to R.string.guide_setup_body
+                }
+            }
+        }
+        if (owner) {
             SectionLabel(stringResource(R.string.guide_release_heading))
             Paragraphs(stringResource(R.string.guide_release_body))
             if (canRelinquish) {

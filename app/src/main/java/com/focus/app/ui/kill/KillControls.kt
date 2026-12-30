@@ -97,5 +97,6 @@ fun KillButton(killer: AppKiller, settings: KillSettingsRepository) {
         onClick = { if (current?.confirm == false) killer.killAll() else confirming = true },
         enabled = current != null && state != KillState.Running,
     )
-    KillOutcome(state)
+    // The Device Owner check reports in Kill settings, not under this button.
+    if (state !is KillState.Tested) KillOutcome(state)
 }

@@ -48,6 +48,6 @@ fun OnboardingScreen(onFinish: () -> Unit) {
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Paragraphs(stringResource(step.body))
+        Paragraphs(stringResource(step.body), full = true)
     }
 }

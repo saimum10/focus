@@ -104,7 +104,7 @@ private fun StatsContent(stats: FocusStats) {
         Hairline()
     }
 
-    NoteText(stringResource(R.string.stats_note), modifier = Modifier.padding(top = MaterialTheme.spacing.m))
+    NoteText(stringResource(R.string.stats_note), modifier = Modifier.padding(top = MaterialTheme.spacing.m), collapse = true)
 }
 
 /** Share of the longest bar in the list; 0 for no time at all. */

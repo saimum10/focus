@@ -40,7 +40,7 @@ fun AuditScreen(
             if (!events.isNullOrEmpty() && !sessionRunning) SecondaryButton(stringResource(R.string.audit_clear), onClear)
         },
     ) {
-        NoteText(stringResource(R.string.audit_note))
+        NoteText(stringResource(R.string.audit_note), collapse = true)
         if (sessionRunning) NoteText(stringResource(R.string.audit_session_running))
         when {
             events == null -> NoteText(stringResource(R.string.home_loading))

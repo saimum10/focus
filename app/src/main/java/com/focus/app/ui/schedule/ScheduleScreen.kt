@@ -90,7 +90,7 @@ fun ScheduleScreen(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun StartTimeDialog(initialMinuteOfDay: Int, onConfirm: (Int) -> Unit, onDismiss: () -> Unit) {
+internal fun StartTimeDialog(initialMinuteOfDay: Int, onConfirm: (Int) -> Unit, onDismiss: () -> Unit) {
     val spacing = MaterialTheme.spacing
     val state = rememberTimePickerState(
         initialHour = initialMinuteOfDay / 60,

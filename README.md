@@ -13,7 +13,7 @@ Android focus and device-restriction app. Package `com.focus.app` · Kotlin · J
 "Kill all" on Home and the Device tab, a pinned Home screen shortcut and a Quick Settings tile all run one use case (`session/KillEngine`).
 
 - **Shizuku:** `am force-stop`, counted as closed only when the system then reports the package as stopped.
-- **Device Owner:** suspend, then release. Used only after "Test Device Owner method" (needs Shizuku once) showed on this system build that it ends processes. Suspensions are journaled first and released after a crash or restart.
+- **Device Owner:** suspend, then release. Used only after Kill settings > "Check Device Owner method" (needs Shizuku once) showed on this system build that it ends processes. Suspensions are journaled first and released after a crash or restart.
 - **Never touched:** protected and "Always allowed" apps, apps already suspended, the live wallpaper, apps without a launcher icon. System apps only if turned on.
 - **Screen off (off by default):** a `specialUse` foreground service. Skipped during calls.
 - **New permissions:** `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_SPECIAL_USE`, `WAKE_LOCK`.

@@ -38,18 +38,16 @@ internal enum class Tab(val route: String, val label: Int, val icon: Int) {
 }
 
 /**
- * Switches tabs, keeping each tab's stack. Home is the graph's start and always stays at
- * the bottom, so going to it is a pop (navigating to it with restoreState would bring the
- * tab just left straight back). With [restore] false the tab opens at its root.
+ * Switches tabs. A tab always opens at its root: no stack is saved or restored. Home is the
+ * graph's start and always stays at the bottom, so going to it is a pop.
  */
-internal fun NavHostController.openTab(route: String, restore: Boolean = true) {
+internal fun NavHostController.openTab(route: String) {
     if (route == FocusRoutes.HOME) {
-        popBackStack(FocusRoutes.HOME, inclusive = false, saveState = true)
+        popBackStack(FocusRoutes.HOME, inclusive = false)
     } else {
         navigate(route) {
-            popUpTo(FocusRoutes.HOME) { saveState = true }
+            popUpTo(FocusRoutes.HOME)
             launchSingleTop = true
-            restoreState = restore
         }
     }
 }

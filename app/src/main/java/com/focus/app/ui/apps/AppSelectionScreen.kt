@@ -149,7 +149,7 @@ private fun ColumnScope.LoadedContent(
             item {
                 Column {
                     SectionLabel(stringResource(R.string.apps_protected_heading))
-                    NoteText(stringResource(R.string.apps_protected_body))
+                    NoteText(stringResource(R.string.apps_protected_body), collapse = true)
                 }
             }
             items(state.protectedApps, key = { "protected:" + it.packageName }) { app ->
@@ -168,7 +168,7 @@ private fun ColumnScope.LoadedContent(
                 )
             }
         }
-        item { NoteText(stringResource(R.string.apps_scope_note)) }
+        item { NoteText(stringResource(R.string.apps_scope_note), collapse = true) }
     }
 }
 

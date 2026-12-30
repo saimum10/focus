@@ -1,5 +1,8 @@
 package com.focus.app.ui.device
 
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.getValue
 import android.content.Intent
 import android.provider.Settings
 import androidx.compose.material3.*
@@ -34,13 +37,18 @@ private fun resumes(): Int {
     return count
 }
 
-/** Home: the entry button, and a warning when a block runs without its service. */
+/** Home: the entry row, and a warning when a block runs without its service. */
 @Composable
-fun ReelsQuick(blocker: ReelsBlocker, onOpen: () -> Unit) {
+fun ReelsStatusRow(blocker: ReelsBlocker) {
     val tick = resumes()
-    val broken = remember(tick) { blocker.remainingMillis() > 0 && !blocker.serviceEnabled() }
-    SecondaryButton(stringResource(R.string.quick_reels), onOpen)
-    if (broken) NoteText(stringResource(R.string.reels_broken))
+    val now by produceState(0L) { while (true) { value++; delay(30_000) } }
+    val left = remember(tick, now) { blocker.remainingMillis() }
+    val value = when {
+        left <= 0 -> stringResource(R.string.state_off)
+        !blocker.serviceEnabled() -> stringResource(R.string.reels_broken)
+        else -> stringResource(R.string.state_on_left, formatDurationMillis(left))
+    }
+    InfoRow(stringResource(R.string.quick_reels), value)
 }
 
 @Composable

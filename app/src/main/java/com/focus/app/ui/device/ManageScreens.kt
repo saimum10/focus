@@ -7,17 +7,19 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.focus.app.R
 import com.focus.app.domain.*
+import com.focus.app.ui.apps.AppIcon
 import com.focus.app.ui.components.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
-fun AppManagerScreen(manager: AppManagement, onBack: () -> Unit) {
+fun AppManagerScreen(manager: AppManagement, icons: AppIconSource, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var reload by remember { mutableIntStateOf(0) }
     var system by remember { mutableStateOf(false) }
@@ -58,16 +60,45 @@ fun AppManagerScreen(manager: AppManagement, onBack: () -> Unit) {
             FocusChip(stringResource(R.string.apps_system), system) { system = true }
         }
         if (failed) NoteText(stringResource(R.string.manager_failed))
+        val gone = removed.map { it.packageName }.toSet()
+        val restorable = removed.filter { it.label.contains(query, ignoreCase = true) }
+        val installed = apps.filter {
+            it.system == system && it.packageName !in gone && it.label.contains(query, ignoreCase = true)
+        }
+        // The package name is shown only where two apps have the same name.
+        val sharedLabels = apps.groupingBy { it.label }.eachCount().filterValues { it > 1 }.keys
+
+        @Composable
+        fun icon(packageName: String, label: String) =
+            AppIcon(packageName, label, generation = reload, iconSource = icons, size = 40.dp)
+
         LazyColumn {
-            items(removed, key = { "r:" + it.packageName }) { app ->
-                NavRow(app.label, stringResource(R.string.apps_restore)) { if (!busy) act { manager.restore(app) } }
+            if (restorable.isNotEmpty()) {
+                item(key = "h:removed") { SectionLabel(stringResource(R.string.apps_removed_heading)) }
+                items(restorable, key = { "r:" + it.packageName }) { app ->
+                    ActionRow(
+                        title = app.label,
+                        supporting = null,
+                        action = stringResource(R.string.apps_restore),
+                        onAction = { act { manager.restore(app) } },
+                        enabled = !busy,
+                        leading = { icon(app.packageName, app.label) },
+                    )
+                }
             }
-            items(
-                apps.filter { it.system == system && it.label.contains(query, ignoreCase = true) },
-                key = { it.packageName },
-            ) { app ->
-                NavRow(app.label, if (app.locked) stringResource(R.string.apps_locked) else app.packageName) {
-                    if (!app.locked && !busy) ask = app
+            if (installed.isNotEmpty()) {
+                item(key = "h:installed") { SectionLabel(stringResource(R.string.apps_installed_heading)) }
+                items(installed, key = { it.packageName }) { app ->
+                    val locked = stringResource(R.string.apps_locked).takeIf { app.locked }
+                    ActionRow(
+                        title = app.label,
+                        supporting = listOfNotNull(app.packageName.takeIf { app.label in sharedLabels }, locked)
+                            .joinToString(" · ").ifEmpty { null },
+                        action = if (app.locked) null else stringResource(R.string.apps_remove),
+                        onAction = { ask = app },
+                        enabled = !busy,
+                        leading = { icon(app.packageName, app.label) },
+                    )
                 }
             }
         }

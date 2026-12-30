@@ -1,15 +1,17 @@
 package com.focus.app.ui.navigation
 
+import com.focus.app.ui.components.SectionCard
+import com.focus.app.ui.device.WebStatusRow
+import com.focus.app.ui.device.LimitStatusRow
+import com.focus.app.ui.device.ReelsStatusRow
 import kotlinx.coroutines.withContext
 import com.focus.app.domain.ScreenTimeReading
 import com.focus.app.domain.ScreenTimeSource
-import com.focus.app.ui.kill.KillButton
+import com.focus.app.ui.components.Hairline
 import com.focus.app.ui.device.AppManagerScreen
 import com.focus.app.ui.device.HealthScreen
-import com.focus.app.ui.device.LimitQuick
 import com.focus.app.ui.device.LimitScreen
 import androidx.compose.ui.platform.LocalContext
-import com.focus.app.ui.device.ReelsQuick
 import com.focus.app.ui.device.ReelsScreen
 import com.focus.app.ui.device.WebEntry
 import com.focus.app.ui.device.WebFilterScreen
@@ -78,6 +80,7 @@ import com.focus.app.ui.recovery.RecoveryScreen
 import com.focus.app.ui.recovery.RecoveryStatusScreen
 import com.focus.app.ui.recovery.TrustedPersonScreen
 import com.focus.app.ui.schedule.ScheduleScreen
+import com.focus.app.ui.settings.AppearanceScreen
 import com.focus.app.ui.settings.SettingsScreen
 import com.focus.app.ui.stats.StatsScreen
 import com.focus.app.ui.state.AppViewModel
@@ -107,6 +110,7 @@ object FocusRoutes {
     const val CONFIRM = "confirm"
     const val ACTIVE = "active"
     const val SETTINGS = "settings"
+    const val APPEARANCE = "appearance"
     const val GUIDE = "guide"
     const val HISTORY = "history"
     const val STATS = "stats"
@@ -190,7 +194,7 @@ fun FocusNavHost(
     val tabRoutes = remember { Tab.entries.map { it.route }.toSet() }
     // Opens the Focus tab at its root and pushes [route] on it.
     val openInFocus: (String) -> Unit = { route ->
-        navController.openTab(FocusRoutes.FOCUS, restore = false)
+        navController.openTab(FocusRoutes.FOCUS)
         navController.navigate(route)
     }
     val newSession: () -> Unit = {
@@ -237,12 +241,12 @@ fun FocusNavHost(
                 onViewSession = { openInFocus(FocusRoutes.ACTIVE) },
                 onDismiss = appViewModel::acknowledge,
                 onEmergency = { navController.navigate(FocusRoutes.EMERGENCY) },
-                onOpenDevice = { navController.openTab(FocusRoutes.DEVICE) },
-                killControl = {
-                    KillButton(dependencies.killer, dependencies.killSettings)
-                    ReelsQuick(dependencies.reels) { navController.navigate("reels") }
-                    LimitQuick(dependencies.dailyLimit) { navController.navigate("limit") }
-                    WebEntry(dependencies.webFilter) { navController.navigate("web") }
+                blockingStatus = {
+                    ReelsStatusRow(dependencies.reels)
+                    Hairline()
+                    LimitStatusRow(dependencies.dailyLimit)
+                    Hairline()
+                    WebStatusRow(dependencies.webFilter)
                 },
             )
         }
@@ -275,11 +279,14 @@ fun FocusNavHost(
                     KillCard(dependencies.killer, dependencies.killSettings) {
                         navController.navigate(FocusRoutes.KILL_SETTINGS)
                     }
+                    SectionCard(stringResource(R.string.device_manage)) {
                     NavRow(stringResource(R.string.manager_title), null) { navController.navigate("apps_manager") }
                     NavRow(stringResource(R.string.health_title), null) { navController.navigate("health") }
                     NavRow(stringResource(R.string.reels_title), null) { navController.navigate("reels") }
                     WebEntry(dependencies.webFilter) { navController.navigate("web") }
+                    NavRow(stringResource(R.string.limit_title), null) { navController.navigate("limit") }
                     NavRow(stringResource(R.string.auto_title), null) { navController.navigate("auto") }
+                    }
                 },
                 status = { caps?.let { DashboardSection(it, status, draft.selectedPackages.size) } },
             )
@@ -287,6 +294,7 @@ fun FocusNavHost(
 
         composable(FocusRoutes.KILL_SETTINGS) {
             KillSettingsScreen(
+                killer = dependencies.killer,
                 settings = dependencies.killSettings,
                 screenOff = dependencies.screenOffKill,
                 onOpenWhitelist = { navController.navigate(FocusRoutes.ALLOWED) },
@@ -294,7 +302,7 @@ fun FocusNavHost(
             )
         }
 
-        composable("apps_manager") { AppManagerScreen(dependencies.appManagement, back) }
+        composable("apps_manager") { AppManagerScreen(dependencies.appManagement, dependencies.appIcons, back) }
         composable("reels") { ReelsScreen(dependencies.reels, back) }
         composable("web") { WebFilterScreen(dependencies.webFilter, dependencies.recovery, back) }
         composable("limit") {
@@ -474,18 +482,8 @@ fun FocusNavHost(
 
         composable(FocusRoutes.SETTINGS) {
             var protection by remember { mutableStateOf(dependencies.management.sessionProtection) }
-            val appearance by dependencies.appearance.appearance.collectAsStateWithLifecycle(Appearance())
             SettingsScreen(
-                appearance = appearance,
-                onAppearanceChange = { value ->
-                    scope.launch {
-                        // A failed write leaves the old theme showing, which is the truth.
-                        try {
-                            dependencies.appearance.save(value)
-                        } catch (_: IOException) {
-                        }
-                    }
-                },
+                onOpenAppearance = { navController.navigate(FocusRoutes.APPEARANCE) },
                 protectionEnabled = protection,
                 onToggleProtection = {
                     dependencies.management.sessionProtection = !protection
@@ -498,6 +496,23 @@ fun FocusNavHost(
                 onOpenAllowed = { navController.navigate(FocusRoutes.ALLOWED) },
                 onOpenAudit = { navController.navigate(FocusRoutes.AUDIT) },
                 onOpenRecoveryStatus = { navController.navigate(FocusRoutes.STATUS) },
+            )
+        }
+
+        composable(FocusRoutes.APPEARANCE) {
+            val appearance by dependencies.appearance.appearance.collectAsStateWithLifecycle(Appearance())
+            AppearanceScreen(
+                appearance = appearance,
+                onAppearanceChange = { value ->
+                    scope.launch {
+                        // A failed write leaves the old theme showing, which is the truth.
+                        try {
+                            dependencies.appearance.save(value)
+                        } catch (_: IOException) {
+                        }
+                    }
+                },
+                onBack = back,
             )
         }
 

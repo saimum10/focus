@@ -1,5 +1,14 @@
 package com.focus.app.ui.components
 
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.graphics.Color
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -27,6 +36,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -170,31 +180,56 @@ fun SectionLabel(text: String, modifier: Modifier = Modifier) {
     )
 }
 
-/** Body paragraph. [secondary] uses the lower-emphasis text color. */
+/** Longer texts than this show a short preview with "Learn more". */
+private const val PREVIEW_LIMIT = 110
+
+/** Body paragraph. [secondary] uses the lower-emphasis text color. [collapse] shows a short preview of a long explanation. */
 @Composable
-fun BodyText(text: String, modifier: Modifier = Modifier, secondary: Boolean = false) {
-    Text(
+fun BodyText(text: String, modifier: Modifier = Modifier, secondary: Boolean = false, collapse: Boolean = false) {
+    ShortText(
         text = text,
         style = MaterialTheme.typography.bodyLarge,
         color = if (secondary) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onBackground,
+        full = !collapse,
         modifier = modifier.padding(bottom = MaterialTheme.spacing.s),
     )
 }
 
-/** Splits [text] on blank lines and renders one paragraph each. */
+/** Splits [text] on blank lines; a long text becomes one preview unless [full]. */
 @Composable
-fun Paragraphs(text: String, secondary: Boolean = false) {
-    text.split("\n\n").forEach { BodyText(it, secondary = secondary) }
+fun Paragraphs(text: String, secondary: Boolean = false, full: Boolean = false) {
+    if (full) {
+        text.split("\n\n").forEach { BodyText(it, secondary = secondary) }
+    } else {
+        BodyText(text, secondary = secondary, collapse = true)
+    }
 }
 
 @Composable
-fun NoteText(text: String, modifier: Modifier = Modifier) {
-    Text(
+fun NoteText(text: String, modifier: Modifier = Modifier, collapse: Boolean = false) {
+    ShortText(
         text = text,
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
+        full = !collapse,
         modifier = modifier.padding(vertical = MaterialTheme.spacing.s),
     )
+}
+
+@Composable
+private fun ShortText(text: String, style: TextStyle, color: Color, full: Boolean, modifier: Modifier) {
+    if (full || text.length <= PREVIEW_LIMIT) {
+        Text(text, style = style, color = color, modifier = modifier)
+        return
+    }
+    var open by remember { mutableStateOf(false) }
+    Column(modifier) {
+        Text(text, style = style, color = color, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        TextButton(onClick = { open = true }, contentPadding = PaddingValues(0.dp)) {
+            Text(stringResource(R.string.learn_more))
+        }
+    }
+    if (open) LearnMoreSheet(null, text) { open = false }
 }
 
 @Composable
@@ -265,6 +300,45 @@ fun NavRow(title: String, supporting: String?, onClick: () -> Unit) {
     }
 }
 
+/**
+ * A row whose action happens in place. It has no chevron: that is kept for rows that open a screen.
+ * A null [action] leaves only the text, for entries that cannot be changed.
+ */
+@Composable
+fun ActionRow(
+    title: String,
+    supporting: String?,
+    action: String?,
+    onAction: () -> Unit,
+    enabled: Boolean = true,
+    leading: (@Composable () -> Unit)? = null,
+) {
+    val spacing = MaterialTheme.spacing
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = spacing.touchTarget)
+            .padding(vertical = spacing.s),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (leading != null) {
+            leading()
+            Spacer(Modifier.width(spacing.m))
+        }
+        RowText(title, supporting, Modifier.weight(1f))
+        if (action != null) {
+            // A screen reader hears which entry the button belongs to.
+            val description = "$action: $title"
+            TextButton(
+                onClick = onAction,
+                enabled = enabled,
+                modifier = Modifier.heightIn(min = spacing.touchTarget)
+                    .semantics { contentDescription = description },
+            ) { Text(action, style = MaterialTheme.typography.labelLarge) }
+        }
+    }
+}
+
 /** On/off row; the whole row toggles. [onLearnMore] adds a link under it. */
 @Composable
 fun SwitchRow(
@@ -317,14 +391,16 @@ fun SectionCard(title: String, content: @Composable ColumnScope.() -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LearnMoreSheet(title: String, body: String, onDismiss: () -> Unit) {
+fun LearnMoreSheet(title: String?, body: String, onDismiss: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             Modifier.verticalScroll(rememberScrollState()).padding(horizontal = MaterialTheme.spacing.l),
         ) {
-            Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
-            Spacer(Modifier.height(MaterialTheme.spacing.m))
-            Paragraphs(body)
+            if (title != null) {
+                Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
+                Spacer(Modifier.height(MaterialTheme.spacing.m))
+            }
+            SelectionContainer { Column { Paragraphs(body, full = true) } }
             Spacer(Modifier.height(MaterialTheme.spacing.l))
         }
     }

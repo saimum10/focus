@@ -1,5 +1,7 @@
 package com.focus.app.ui.device
 
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.getValue
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.res.stringResource
@@ -65,6 +67,20 @@ fun WebEntry(filter: WebFilter, onOpen: () -> Unit) {
         else -> stringResource(R.string.web_quick_not_active)
     }
     NavRow(stringResource(R.string.web_title), line, onOpen)
+}
+
+@Composable
+fun WebStatusRow(filter: WebFilter) {
+    val s = webStatus(filter, 0).value
+    val value = when {
+        s == null -> stringResource(R.string.home_loading)
+        !s.enabled -> stringResource(R.string.state_off)
+        !s.supported -> stringResource(R.string.web_lost)
+        s.lockMillis > 0 -> stringResource(R.string.web_quick_locked, formatDurationMillis(s.lockMillis))
+        s.dnsActive -> stringResource(R.string.web_quick_on)
+        else -> stringResource(R.string.web_quick_not_active)
+    }
+    InfoRow(stringResource(R.string.web_title), value)
 }
 
 @Composable
@@ -158,12 +174,15 @@ fun WebFilterScreen(filter: WebFilter, recovery: RecoveryController, onBack: () 
         }, enabled = site.isNotBlank())
         config.sites.sorted().forEach { entry ->
             val fixed = locked && entry in status.config.sites
-            NavRow(entry, stringResource(if (fixed) R.string.web_site_locked else R.string.web_site_remove)) {
-                if (!fixed) {
+            ActionRow(
+                title = entry,
+                supporting = stringResource(R.string.web_site_locked).takeIf { fixed },
+                action = if (fixed) null else stringResource(R.string.web_site_remove),
+                onAction = {
                     draft = config.copy(sites = config.sites - entry)
                     message = R.string.web_unsaved
-                }
-            }
+                },
+            )
         }
 
         SectionLabel(stringResource(R.string.web_options))

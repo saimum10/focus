@@ -79,7 +79,7 @@ fun EmergencyScreen(
     val infoIntent = remember(context) { EmergencyIntents.information(context.packageManager) }
 
     FocusScreen(title = stringResource(R.string.emergency_title), onBack = onBack) {
-        Paragraphs(stringResource(R.string.emergency_intro))
+        Paragraphs(stringResource(R.string.emergency_intro), full = true)
         PrimaryButton(
             stringResource(R.string.emergency_open_dialer),
             onClick = { failed = !startSafely(context, EmergencyIntents.dialer()) },
@@ -102,7 +102,7 @@ fun EmergencyScreen(
         }
         if (sessionRunning) {
             SectionLabel(stringResource(R.string.emergency_session_label))
-            Paragraphs(stringResource(R.string.emergency_session_body))
+            Paragraphs(stringResource(R.string.emergency_session_body), full = true)
             SecondaryButton(stringResource(R.string.emergency_open_recovery), onRecover)
         }
         NoteText(stringResource(R.string.emergency_privacy_note))

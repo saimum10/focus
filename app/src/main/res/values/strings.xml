@@ -263,6 +263,7 @@
     <!-- Settings, privacy, about -->
     <string name="settings_title">Settings</string>
     <string name="settings_setup">Setup</string>
+    <string name="settings_appearance_sub">Theme, accent color and layout</string>
     <string name="settings_guide_sub">Permissions and managed-device setup</string>
     <string name="settings_intro">Introduction</string>
     <string name="settings_intro_sub">Read again what fOCUS can and cannot do</string>
@@ -461,6 +462,7 @@
     <string name="home_total">Total time</string>
     <string name="quick_controls">Quick controls</string>
     <string name="quick_start">Start focus</string>
+    <string name="home_blocking">Blocking</string>
     <string name="quick_kill">Kill all</string>
     <string name="quick_reels">Reels block</string>
     <string name="screen_time">Screen time today</string>
@@ -488,11 +490,11 @@
     <string name="kill_blocked_none">Unsupported: set up Shizuku or Device Owner first.</string>
     <string name="kill_blocked_shizuku">Shizuku is needed. Start it and allow fOCUS.</string>
     <string name="kill_blocked_owner">fOCUS is not Device Owner.</string>
-    <string name="kill_blocked_untested">Device Owner method is not tested on this phone. Start Shizuku once and run the test.</string>
+    <string name="kill_blocked_untested">Device Owner method is not checked on this phone. Start Shizuku once, then check it in Kill settings.</string>
     <string name="kill_blocked_cannot">This phone needs Shizuku: Device Owner suspend does not end apps here.</string>
     <string name="kill_failed">Failed. Nothing is reported as closed.</string>
-    <string name="kill_test">Test Device Owner method</string>
-    <string name="kill_test_hint">Open one or two other apps first, then test.</string>
+    <string name="kill_test">Check Device Owner method</string>
+    <string name="kill_test_hint">Open one or two other apps first.</string>
     <string name="kill_test_kills">Works: Device Owner suspend ends apps on this phone.</string>
     <string name="kill_test_not">Does not work: this phone needs Shizuku.</string>
     <string name="kill_test_nothing">No running app to test with. Open one and try again.</string>
@@ -500,13 +502,16 @@
     <string name="kill_test_failed">Test failed. Nothing was saved.</string>
     <string name="kill_stuck">%1$d apps are still suspended from an interrupted run.</string>
     <string name="kill_release">Release them</string>
-    <string name="kill_shortcut">Add Home screen shortcut</string>
+    <string name="kill_shortcut">Home screen shortcut</string>
     <string name="kill_shortcut_asked">Confirm it in your launcher.</string>
     <string name="kill_shortcut_unsupported">Unsupported by this launcher.</string>
-    <string name="kill_tile_add">Add Quick Settings tile</string>
+    <string name="kill_tile_add">Quick Settings tile</string>
     <string name="kill_tile_manual">Edit Quick Settings and drag the “Kill all” tile in.</string>
+    <string name="kill_add">Add</string>
+    <string name="kill_test_run">Check</string>
+    <string name="kill_quick_access">Quick access</string>
     <string name="kill_settings">Kill settings</string>
-    <string name="kill_settings_sub">Method, system apps, screen off</string>
+    <string name="kill_settings_sub">Method, shortcuts, system apps, screen off</string>
     <string name="kill_method">Method</string>
     <string name="kill_method_note">Auto uses Shizuku when it runs, otherwise Device Owner.</string>
     <string name="kill_whitelist_sub">Apps Kill never closes</string>
@@ -527,7 +532,9 @@
     <string name="apps_user">User</string>
     <string name="apps_system">System</string>
     <string name="apps_remove">Remove</string>
-    <string name="apps_restore">Removed. Tap to restore</string>
+    <string name="apps_restore">Restore</string>
+    <string name="apps_removed_heading">Removed</string>
+    <string name="apps_installed_heading">Installed</string>
     <string name="apps_locked">Protected</string>
     <string name="manager_failed">Failed. User apps need Device Owner; system apps need Shizuku or Device Owner.</string>
     <string name="apps_confirm_user">Uninstall this app and its data?</string>
@@ -581,7 +588,7 @@
     <string name="web_sites">Your blocked sites (Chrome)</string>
     <string name="web_site_hint">example.com</string>
     <string name="web_add_site">Add to list</string>
-    <string name="web_site_remove">Tap to remove</string>
+    <string name="web_site_remove">Remove</string>
     <string name="web_site_locked">Locked</string>
     <string name="web_unsaved">Not saved yet. Press Save.</string>
     <string name="web_invalid_site">That is not a website address.</string>
@@ -630,8 +637,6 @@
     <string name="auto_focus">Start full focus</string>
     <string name="auto_boot">After restart</string>
     <string name="auto_time">At a time</string>
-    <string name="auto_on">On, tap to turn off</string>
-    <string name="auto_off">Off, tap to turn on</string>
     <string name="auto_delete">Delete</string>
     <string name="auto_new">New task</string>
     <string name="auto_minutes">Duration in minutes</string>
@@ -640,4 +645,19 @@
     <string name="auto_confirm">This runs by itself without asking again. Focus and Reels blocks cannot be ended early in the usual way.</string>
     <string name="widget_focus">Focus session</string>
     <string name="widget_idle">Nothing running</string>
+    <string name="home_protection">Protection status</string>
+    <string name="device_manage">Manage device</string>
+    <string name="guide_details">Details</string>
+    <string name="guide_shizuku_how">How Shizuku works</string>
+    <string name="state_off">Off</string>
+    <string name="state_not_set">Not set</string>
+    <string name="state_on_left">On, %1$s left</string>
+    <string name="state_used_of">%1$s used of %2$s</string>
+    <string name="auto_never">Not run yet</string>
+    <string name="auto_running">Running</string>
+    <string name="auto_done">Last run completed</string>
+    <string name="auto_failed">Last run failed</string>
+    <string name="auto_every_day">Every day</string>
+    <string name="auto_pick_time">Start time</string>
+    <string name="auto_delete_title">Delete this task?</string>
 </resources>

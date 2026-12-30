@@ -26,7 +26,8 @@ class PackageAppIconSource(context: Context) : AppIconSource {
         if (sizePx <= 0) return null
         return withContext(Dispatchers.IO) {
             val info = try {
-                packageManager.getApplicationInfo(packageName, 0)
+                // Also finds apps the App manager removed or hid, so they keep their icon.
+                packageManager.getApplicationInfo(packageName, PackageManager.MATCH_UNINSTALLED_PACKAGES)
             } catch (_: PackageManager.NameNotFoundException) {
                 return@withContext null
             }
