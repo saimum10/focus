@@ -12,7 +12,7 @@ import javax.crypto.spec.PBEKeySpec
  * PIN itself is never stored and cannot be shown to anyone, including the device owner.
  * `PBKDF2WithHmacSHA256` is available from Android 8.0 (API 26), the app's minimum.
  *
- * The work is deliberately slow (about a second on a modest phone): callers run it off the
+ * The work is deliberately slow (noticeable on a modest phone): callers run it off the
  * main thread. The iteration count is stored next to each hash, so it can be raised later
  * without invalidating existing PINs. Tests pass a small count to stay fast.
  *
@@ -66,8 +66,8 @@ class Pbkdf2PinHasher(
     }
 
     companion object {
-        /** Chosen for roughly a second on a mid-range phone; stored per hash, so it can change later. */
-        const val DEFAULT_ITERATIONS = 310_000
+        /** OWASP figure for PBKDF2-HMAC-SHA256; stored per hash, so it can change later. */
+        const val DEFAULT_ITERATIONS = 600_000
         private const val ALGORITHM = "PBKDF2WithHmacSHA256"
         private const val SALT_BYTES = 16
         private const val KEY_BITS = 256

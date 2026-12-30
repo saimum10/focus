@@ -1,5 +1,9 @@
 package com.focus.app.ui.navigation
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import com.focus.app.domain.DeviceCapabilities
+import com.focus.app.ui.home.DashboardSection
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -141,7 +145,20 @@ fun FocusNavHost(
             val report by appViewModel.recovery.collectAsStateWithLifecycle()
             // Coming back here from the setup flow ends the "configuring" state.
             LaunchedEffect(Unit) { appViewModel.cancelConfiguring() }
+            val status by dependencies.management.status.collectAsStateWithLifecycle()
+            val draft by draftViewModel.draft.collectAsStateWithLifecycle()
+            // Read again on every return, since provisioning and permissions change outside the app.
+            var resumes by remember { mutableIntStateOf(0) }
+            LifecycleResumeEffect(Unit) {
+                resumes++
+                onPauseOrDispose {}
+            }
+            // Binder and PackageManager calls stay off the main thread.
+            val caps by produceState<DeviceCapabilities?>(null, resumes, state, status) {
+                value = withContext(Dispatchers.IO) { dependencies.management.capabilities() }
+            }
             HomeScreen(
+                dashboard = { caps?.let { DashboardSection(it, status, draft.selectedPackages.size) } },
                 state = state,
                 recovery = report,
                 onRecoveryStatus = { navController.navigate(FocusRoutes.STATUS) },

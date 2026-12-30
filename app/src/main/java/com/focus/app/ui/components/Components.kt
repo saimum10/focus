@@ -1,5 +1,6 @@
 package com.focus.app.ui.components
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -225,7 +226,7 @@ fun SelectableRow(
 @Composable
 fun InfoRow(label: String, value: String) {
     val spacing = MaterialTheme.spacing
-    Column(Modifier.fillMaxWidth().padding(vertical = spacing.s)) {
+    Column(Modifier.fillMaxWidth().padding(vertical = spacing.s).semantics(mergeDescendants = true) {}) {
         Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(value, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onBackground)
     }
@@ -238,7 +239,7 @@ fun NavRow(title: String, supporting: String?, onClick: () -> Unit) {
     Column(
         Modifier
             .fillMaxWidth()
-            .selectable(selected = false, role = Role.Button, onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
             .heightIn(min = spacing.touchTarget)
             .padding(vertical = spacing.m),
     ) {

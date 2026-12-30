@@ -1,5 +1,6 @@
 package com.focus.app.ui.apps
 
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
@@ -36,7 +37,7 @@ fun AppIcon(
     val image by produceState<ImageBitmap?>(initialValue = null, packageName, generation, sizePx) {
         value = iconSource.loadIcon(packageName, sizePx)?.toImageBitmap()
     }
-    Box(modifier = modifier.size(size), contentAlignment = Alignment.Center) {
+    Box(modifier = modifier.size(size).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
         val bitmap = image
         if (bitmap != null) {
             // The label next to the icon already names the app.

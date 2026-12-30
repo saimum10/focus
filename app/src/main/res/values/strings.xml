@@ -423,4 +423,18 @@
     <string name="session_protect_confirm">During a session, uninstall, force stop and clear data will be blocked. With Shizuku this applies to every app. It is removed when the session ends.</string>
     <string name="session_protect_enable">Turn on</string>
     <string name="session_protect_cancel">Cancel</string>
+    <string name="dash_heading">Device status</string>
+    <string name="dash_owner">Device Owner (primary)</string>
+    <string name="dash_owner_active">Device Owner active</string>
+    <string name="dash_owner_failed">Enforcement failed</string>
+    <string name="dash_owner_admin_only">Admin only (not Device Owner)</string>
+    <string name="dash_owner_none">Device Owner not configured</string>
+    <string name="dash_shizuku">Shizuku (optional)</string>
+    <string name="dash_shizuku_allowed">Allowed</string>
+    <string name="dash_shizuku_missing">Not installed</string>
+    <string name="dash_shizuku_unavailable">Not available</string>
+    <string name="dash_selected">Saved app selection</string>
+    <string name="dash_restricted">Apps suspended</string>
+    <string name="dash_failed">Apps not restricted</string>
+    <string name="dash_protected_blocked">Protected apps still suspended</string>
 </resources>

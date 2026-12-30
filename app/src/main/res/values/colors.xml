@@ -2,6 +2,6 @@
 <resources>
     <!-- Mirrors FocusPalette.Light.Background -->
     <color name="window_background">#F5F6F0</color>
-    <!-- Launcher icon background mirrors FocusPalette.Dark.Background -->
-    <color name="ic_launcher_background">#111311</color>
+    <!-- Launcher icon background -->
+    <color name="ic_launcher_background">#FFFFFF</color>
 </resources>

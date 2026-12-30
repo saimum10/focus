@@ -83,6 +83,8 @@ data class DeviceCapabilities(
     val shizukuDetails: String = "",
     /** Why the last Shizuku command failed; null if the last one worked or none ran. */
     val shizukuFailure: ShizukuFailure? = null,
+    /** Device Admin is enabled. On its own this is not Device Owner. */
+    val adminActive: Boolean = false,
 )
 
 /** What a mode can do on a regular device when it is only partly enforceable. */

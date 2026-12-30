@@ -5,35 +5,60 @@ name: Build APKs
 # Gradle comes from the committed wrapper (version and checksum in gradle/wrapper).
 # Release APKs are built ONLY when all four signing secrets exist; otherwise only the
 # 5 debug APKs are published. Unsigned release APKs are never published.
-# After a successful build, the APKs are also attached to a GitHub Release (see the last step):
-# a tag "v*" makes a normal release with that tag; a push to the default branch makes a
-# pre-release tagged "build-<run number>". Pull requests never publish a release.
+# Runs ONLY when started by hand (Actions > Build APKs > Run workflow). Pushes and pull requests do nothing.
+# The version typed there becomes versionName and the tag "v<version>" of a DRAFT release.
 on:
-  push:
-    branches: ["**"]
-    tags: ["v*"]
-  pull_request:
   workflow_dispatch:
+    inputs:
+      version:
+        description: "Version, e.g. 1.2.0 or 1.2.0-beta1"
+        required: true
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
   group: build-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
-      contents: write # only used by the last step, which never runs for pull requests
+      contents: write # to create the draft release
 
     steps:
       - name: Check out
         uses: actions/checkout@v7
         with:
           persist-credentials: false # build plugins must not find a write token in .git/config
+
+      - name: Apply the version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          VERSION="${INPUT_VERSION#v}"
+          if ! [[ "$VERSION" =~ ^(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Version must look like 1.2.0 or 1.2.0-beta1 (each number 0-999)."
+            exit 1
+          fi
+          CODE=$(( BASH_REMATCH[1] * 1000000 + BASH_REMATCH[2] * 1000 + BASH_REMATCH[3] ))
+          if [ "$CODE" -eq 0 ]; then
+            echo "::error::0.0.0 is not a usable version."
+            exit 1
+          fi
+          TAG="v$VERSION"
+          if gh release view "$TAG" > /dev/null 2>&1 || gh api "repos/$GH_REPO/git/ref/tags/$TAG" > /dev/null 2>&1; then
+            echo "::error::$TAG already exists as a tag or release. Delete it or use another version."
+            exit 1
+          fi
+          sed -i -E "s/^([[:space:]]*versionCode = ).*/\1$CODE/; s/^([[:space:]]*versionName = ).*/\1\"$VERSION\"/" app/build.gradle.kts
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+          echo "Building $TAG (versionCode $CODE)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Set up JDK
         uses: actions/setup-java@v5
@@ -200,29 +225,17 @@ jobs:
           path: dist/fOCUS-release-universal.apk
           if-no-files-found: error
 
-      # ---- GitHub Release (after every successful build of a tag or of the default branch) ----
-      - name: Publish GitHub Release
-        if: github.event_name != 'pull_request' && (startsWith(github.ref, 'refs/tags/v') || github.ref_name == github.event.repository.default_branch)
+      # ---- Draft GitHub Release (publish it by hand after checking) ------------
+      - name: Create draft release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           SIGNED: ${{ steps.signing.outputs.available }}
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
-            TAG="$GITHUB_REF_NAME"
-            EXTRA=()
-          else
-            TAG="build-${GITHUB_RUN_NUMBER}"
-            EXTRA=(--prerelease --target "$GITHUB_SHA")
-          fi
           if [ "$SIGNED" = "true" ]; then
             KIND="Debug and signed release APKs."
           else
             KIND="Debug APKs only, signed with a throwaway key (no signing secrets). Do not use them as Device Owner."
           fi
           NOTES="Built from commit ${GITHUB_SHA::7}. $KIND Install the *-universal APK if unsure which one fits your phone; most phones use arm64-v8a."
-          if gh release view "$TAG" > /dev/null 2>&1; then
-            gh release upload "$TAG" dist/*.apk --clobber
-          else
-            gh release create "$TAG" dist/*.apk --title "fOCUS $TAG" --notes "$NOTES" "${EXTRA[@]}"
-          fi
+          gh release create "$TAG" dist/*.apk --draft --target "$GITHUB_SHA" --title "fOCUS $TAG" --notes "$NOTES"

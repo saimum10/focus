@@ -1,8 +1,12 @@
+<p align="center">
+  <img src="docs/icon.png" alt="fOCUS app icon" height="160">
+</p>
+
 # fOCUS
 
 Android focus and device-restriction app. Package `com.focus.app` · Kotlin · Jetpack Compose (Material 3) · MVVM with clean layers.
 
-**Status: Phase 08 (finalization) — static review done, nothing built or run yet.** The first build, the unit tests and the first GitHub Actions run still have to happen (see "Phase 8: what was checked and what is still open" below). The app has its screens, a real list of launchable apps, a complete session engine, a restriction engine that detects what the device allows and enforces only that (on a Device Owner device it suspends apps and optionally uses Lock Task; on a regular device it can only silence notifications for Call only, and every other mode is shown as unsupported), and an always-visible emergency entry with a trusted-person recovery path (the only way to end a session early). Phase 7 adds a statistics screen built from the local history, a database index, battery and memory fixes, and a review pass for crashes. None of this has been built or tested on a device yet (first build: Phase 8), so treat all of it as unverified.
+**Status: NOT READY for release.** No APK has been built or device-tested. See [progress.txt](progress.txt) and [RELEASE_NOTES.md](RELEASE_NOTES.md).
 
 ## Recovery hardening (prompt.txt Phase 1)
 
@@ -205,7 +209,7 @@ Tests written in Phase 4 (JVM, run in Phase 8): `SessionTimingTest`, `SessionMac
 
 Gradle ABI splits produce real, separate APKs: `arm64-v8a`, `armeabi-v7a`, `x86`, `x86_64`, plus a `universal` APK. Each ABI APK contains only its own native libraries.
 
-`.github/workflows/build.yml` runs on every push, pull request, version tag (`v*`) and manual dispatch, with Gradle caching. It first runs the JVM unit tests and Android lint; if either fails, no APK is built or published and the failure is in the run log. It then publishes **10 separate artifacts**:
+`.github/workflows/build.yml` runs only when started by hand: **Actions → Build APKs → Run workflow**, then type a version such as `1.2.0`. Pushing code does not build anything. It first runs the JVM unit tests and Android lint; if either fails, no APK is built or published and the failure is in the run log. It then publishes **10 separate artifacts**:
 
 ```
 fOCUS-debug-arm64-v8a    fOCUS-release-arm64-v8a
@@ -221,7 +225,7 @@ Which one to install: `arm64-v8a` on almost all current phones, `armeabi-v7a` on
 
 ### GitHub Releases
 
-After a successful build, the workflow attaches the APKs to a GitHub Release: a pushed tag `v*` (for example `v0.1.0`) makes a normal release, and every push to the default branch makes a pre-release named `build-<run number>`. Pull requests never publish. Find them under the repository's **Releases** page. If no release appears, check that the run was green (a failing unit test stops it before the release step) and that Settings, Actions, General, Workflow permissions does not block the job-level `contents: write`.
+After a successful build, the APKs are attached to a **draft** release tagged `v<version>` (versionCode is major×1000000 + minor×1000 + patch). Review it under **Releases** and publish it; GitHub creates the tag at that point. An existing tag or release with the same version stops the run.
 
 ### Release signing secrets
 
@@ -422,3 +426,27 @@ How it is calculated (`domain/Statistics.kt`, pure Kotlin):
 
 **Never restricted:** fOCUS, home, phone, emergency, settings, the default keyboard, the system clock and the apps on Settings, "Always allowed" (locked while a session runs). On a Device Owner, Lock Task allows the same essential apps and keeps the lock screen.
 
+
+## Phase 6 (partial): home dashboard
+
+The home screen shows the Device Owner state (active, enforcement failed, admin only, not configured), Shizuku separately, the saved selection count and, during a session, suspended and failed counts. Not yet done: profiles, routines, app-selection filters, extra statistics, tile/widget, Recovery Center. Not built or device-verified.
+
+## License
+
+Copyright (C) 2026 Saimum (saimum10)
+
+This program is free software: you can redistribute it and/or modify it under the terms of the
+GNU General Public License as published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version. It is distributed WITHOUT ANY WARRANTY; without
+even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See [LICENSE](LICENSE).
+
+SPDX-License-Identifier: GPL-3.0-or-later
+
+## Phase 7 (partial): privacy, security, accessibility
+
+- Cloud backup and device-to-device transfer are excluded (`data_extraction_rules.xml`).
+- New PINs use 600,000 PBKDF2 iterations; existing hashes keep their stored count.
+- TalkBack: settings rows are plain buttons, label and value are read together, placeholder icon letters are skipped.
+- Home screen device queries run off the main thread.
+
+Not done: battery and memory measurement, large-list and database tests, dependency review, contrast/font-scale/orientation testing, merged-permission check.

@@ -44,6 +44,7 @@ fun HomeScreen(
     onSettings: () -> Unit,
     onEmergency: () -> Unit,
     modifier: Modifier = Modifier,
+    dashboard: @Composable () -> Unit = {},
 ) {
     FocusScreen(
         title = stringResource(R.string.app_name),
@@ -100,6 +101,7 @@ fun HomeScreen(
                 FinishedDetails(state.result)
             }
         }
+        if (state != SessionState.Restoring) dashboard()
     }
 }
 

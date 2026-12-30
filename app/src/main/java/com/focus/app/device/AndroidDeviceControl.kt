@@ -77,6 +77,7 @@ class AndroidDeviceControl(
             shizuku = shizukuState,
             shizukuDetails = DebugLog.text(),
             shizukuFailure = shizuku.lastFailure,
+            adminActive = dpm?.isAdminActive(admin) == true,
         )
     }
 
