@@ -255,7 +255,7 @@ internal class ShizukuShell(
             shift 2
             mkdir -p "§D" || { echo mkdirfailed; exit 1; }
             P=§(cat "§D/pid" 2>/dev/null)
-            if [ -n "§P" ] && tr '\0' ' ' < /proc/§P/cmdline 2>/dev/null | grep -q focus_timer; then kill "§P" 2>/dev/null; fi
+            if [ -n "§P" ] && tr '\0' ' ' 2>/dev/null < /proc/§P/cmdline | grep -q focus_timer; then kill "§P" 2>/dev/null; fi
             rm -f "§D/pid" "§D/left"
             NOW=§(cut -d. -f1 /proc/uptime)
             T="§(cut -d' ' -f1 /proc/uptime)-§§"
@@ -323,7 +323,7 @@ internal class ShizukuShell(
             D=$TIMER_DIR
             rm -f "§D/end" "§D/token"
             P=§(cat "§D/pid" 2>/dev/null)
-            alive() { [ -n "§P" ] && tr '\0' ' ' < /proc/§P/cmdline 2>/dev/null | grep -q focus_timer; }
+            alive() { [ -n "§P" ] && tr '\0' ' ' 2>/dev/null < /proc/§P/cmdline | grep -q focus_timer; }
             if alive; then kill "§P" 2>/dev/null; sleep 1; fi
             if alive; then echo stillrunning; else rm -f "§D/pid" "§D/pkgs" "§D/left" "§D/keys"; echo cancelled; fi
         """
