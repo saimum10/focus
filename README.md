@@ -316,7 +316,7 @@ Three layers, so the logic can be tested without a device: `domain` (`DeviceCapa
 - `release` is idempotent and retries: whatever the system refuses stays in the journal. On every process start, if no session is running, `releaseIfNotApplied` undoes leftovers of a crash or a failed release. If the journal itself is unreadable at release time, only what the current process knows can be undone.
 - Loss detection: on system events (ownership, Do Not Disturb, installed apps) and once a minute while a session runs, the real state is compared with what was applied. A withdrawn permission or lost ownership ends the session with the matching `EndReason`. An app that is no longer suspended (reinstalled, or freed from outside) is suspended again and never ends the session.
 - The person's own Do Not Disturb change during a session is never overwritten.
-- "Stop managing this device" (guide screen) releases everything and gives up Device Owner status; refused while a session runs.
+- The app has no button to give up Device Owner status, so it cannot be removed by an accidental tap. `relinquishDeviceOwner` stays in the code but no screen calls it.
 
 **Setting up Device Owner:** Android only allows it on a device with no accounts, typically right after a factory reset. With fOCUS installed and USB debugging on: `adb shell dpm set-device-owner com.focus.app/.device.FocusDeviceAdminReceiver`. fOCUS cannot promote itself. The guide screen shows the detected level and refreshes when you return from system settings. Android 14+ and some manufacturers tighten provisioning further; the command may be refused, and then fOCUS stays a regular app.
 
@@ -324,7 +324,7 @@ Three layers, so the logic can be tested without a device: `domain` (`DeviceCapa
 - Suspension survives reboot and fOCUS being closed, but the end of a session is only noticed when fOCUS runs again (WorkManager is delivered "at or after"); restrictions can therefore outlast the session by a short, bounded time. The next start also cleans up.
 - Behavior of suspended apps, Lock Task, Do Not Disturb policy changes and `clearDeviceOwnerApp` varies by Android version and manufacturer and was not run on any device.
 - On Android 14 and older the Do Not Disturb policy is replaced during a Call only session and restored from the journal afterwards (see Phase 4 above); a manufacturer that stores Do Not Disturb differently may restore it imperfectly.
-- Device Owner status cannot be removed by `adb` on a normal build; use "Stop managing this device" in the app while no session runs, or a factory reset.
+- Device Owner status cannot be removed by `adb` on a normal build; a factory reset is needed, or an update signed with the same key.
 - Emergency calling is never blocked by fOCUS. Whether *incoming* calls ring during Call only is governed by the Do Not Disturb policy fOCUS sets (calls from anyone); this is verified on a device in Phase 8.
 
 Tests written in Phase 5 (JVM, run in Phase 8): `ModeSupportTest`, `RestrictionPlannerTest`, `InterruptionSnapshotTest`, `RestrictionCoordinatorTest` (fakes for device, journal and apps), `DataStoreRestrictionJournalTest`. Not covered by JVM tests: `AndroidDeviceControl`, the receiver, Lock Task in the activity (checked on a Device Owner device and a regular device in Phase 8).
@@ -439,7 +439,7 @@ How it is calculated (`domain/Statistics.kt`, pure Kotlin):
 **Set the four signing secrets before making any build Device Owner.** Android only updates an app with an APK signed by the same key, and a Device Owner app cannot simply be uninstalled. With the secrets set, CI signs debug and release APKs with your key; without them a debug APK gets a throwaway key.
 
 - **Debug APKs are `testOnly`.** Install with `adb install -r -t fOCUS-debug-universal.apk` (tapping the file does not work). A computer can then remove Device Owner: `adb shell dpm remove-active-admin com.focus.app/.device.FocusDeviceAdminReceiver`.
-- **Release APKs are not.** The only ways out are "Stop managing this device" in the app (no session running) or a factory reset.
+- **Release APKs are not.** The only ways out are a factory reset, or an update signed with the same key that can give up ownership.
 - Test on a spare phone or an emulator first.
 
 **Never restricted:** fOCUS, home, phone, emergency, settings, the default keyboard, the system clock and the apps on Settings, "Always allowed" (locked while a session runs). On a Device Owner, Lock Task allows the same essential apps and keeps the lock screen.

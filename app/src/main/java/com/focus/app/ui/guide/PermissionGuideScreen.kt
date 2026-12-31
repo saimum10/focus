@@ -14,7 +14,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -34,7 +33,6 @@ import com.focus.app.ui.components.Paragraphs
 import com.focus.app.ui.components.SecondaryButton
 import com.focus.app.ui.components.SectionLabel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 /**
  * Explains permissions and managed-device (Device Owner) setup, and shows what this device
@@ -44,7 +42,6 @@ import kotlinx.coroutines.launch
 @Composable
 fun PermissionGuideScreen(
     management: DeviceManagement,
-    canRelinquish: Boolean,
     onBack: () -> Unit,
 ) {
     var caps by remember { mutableStateOf(management.capabilities()) }
@@ -59,10 +56,8 @@ fun PermissionGuideScreen(
         }
     }
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     var topic by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     topic?.let { (title, body) -> LearnMoreSheet(stringResource(title), stringResource(body)) { topic = null } }
-    var releaseFailed by remember { mutableStateOf(false) }
 
     FocusScreen(title = stringResource(R.string.guide_title), onBack = onBack) {
         SectionLabel(stringResource(R.string.guide_status_heading))
@@ -185,24 +180,6 @@ fun PermissionGuideScreen(
                     topic = R.string.guide_setup_heading to R.string.guide_setup_body
                 }
             }
-        }
-        if (owner) {
-            SectionLabel(stringResource(R.string.guide_release_heading))
-            Paragraphs(stringResource(R.string.guide_release_body))
-            if (canRelinquish) {
-                SecondaryButton(
-                    stringResource(R.string.guide_release_action),
-                    {
-                        scope.launch {
-                            releaseFailed = !management.relinquishDeviceOwner()
-                            caps = management.capabilities()
-                        }
-                    },
-                )
-            } else {
-                NoteText(stringResource(R.string.guide_release_blocked))
-            }
-            if (releaseFailed) NoteText(stringResource(R.string.guide_release_failed))
         }
     }
 }

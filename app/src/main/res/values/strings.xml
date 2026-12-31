@@ -85,11 +85,6 @@
     <string name="guide_notification_note">Call only on a regular device needs Do Not Disturb access, which only you can grant in Android settings. When the session ends fOCUS undoes only what it set; anything you changed yourself stays.</string>
     <string name="guide_setup_heading">Set up Device Owner</string>
     <string name="guide_setup_body">Android only allows this on a device with no accounts, typically right after a factory reset and before setup is finished. With USB debugging enabled and fOCUS installed, run on a computer:\n\nadb shell dpm set-device-owner com.focus.app/.device.FocusDeviceAdminReceiver\n\nIf Android refuses, the device is not eligible and fOCUS stays a regular app. Behavior can differ between Android versions and manufacturers; fOCUS only reports what the device confirms.</string>
-    <string name="guide_release_heading">Stop managing this device</string>
-    <string name="guide_release_body">This removes all of fOCUS’s restrictions and gives up Device Owner status, so the device is no longer managed. You can do it whenever no session is running.</string>
-    <string name="guide_release_action">Stop managing</string>
-    <string name="guide_release_blocked">Not available while a session is running.</string>
-    <string name="guide_release_failed">fOCUS could not give up Device Owner status. Nothing was changed.</string>
 
     <!-- Modes -->
     <string name="mode_title">Choose a mode</string>

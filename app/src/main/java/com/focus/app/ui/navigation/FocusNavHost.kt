@@ -535,10 +535,8 @@ fun FocusNavHost(
         }
 
         composable(FocusRoutes.GUIDE) {
-            val state by appViewModel.sessionState.collectAsStateWithLifecycle()
             PermissionGuideScreen(
                 management = dependencies.management,
-                canRelinquish = state.allowsNewSession,
                 onBack = back,
             )
         }
