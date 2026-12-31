@@ -14,7 +14,7 @@ class ProfileManagerTest {
         val removed = mutableListOf<Int>()
         var keepOnRemove = false
 
-        private fun info(id: Int, type: ProfileType, current: Boolean = false) =
+        fun info(id: Int, type: ProfileType, current: Boolean = false) =
             ProfileInfo(id, id + 100L, null, type, ProfileState.Unlocked, current)
 
         override fun capabilities() = CapabilityStatus.AVAILABLE.let {
@@ -68,7 +68,7 @@ class ProfileManagerTest {
     }
 
     @Test fun aProfileMadeElsewhereCanBeDeleted() = runBlocking {
-        platform.profiles += info(11, ProfileType.FullUser)
+        platform.profiles += platform.info(11, ProfileType.FullUser)
         assertEquals(ProfileResult.Done, manager.delete(111))
     }
 
