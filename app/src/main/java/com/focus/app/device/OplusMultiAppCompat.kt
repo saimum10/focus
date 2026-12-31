@@ -1,5 +1,6 @@
 package com.focus.app.device
 
+import androidx.core.content.ContextCompat
 import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -125,13 +126,11 @@ internal fun profileEvents(context: Context, packages: Boolean): Flow<Unit> = ca
     // The Oplus ones come from another app, so they are exported but limited to that permission.
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         app.registerReceiver(receiver, system, Context.RECEIVER_NOT_EXPORTED)
-        app.registerReceiver(receiver, oplus, OPLUS_SENDER, null, Context.RECEIVER_EXPORTED)
-        app.registerReceiver(receiver, rename, OPLUS_SENDER, null, Context.RECEIVER_EXPORTED)
     } else {
         app.registerReceiver(receiver, system)
-        app.registerReceiver(receiver, oplus, OPLUS_SENDER, null)
-        app.registerReceiver(receiver, rename, OPLUS_SENDER, null)
     }
+    ContextCompat.registerReceiver(app, receiver, oplus, OPLUS_SENDER, null, ContextCompat.RECEIVER_EXPORTED)
+    ContextCompat.registerReceiver(app, receiver, rename, OPLUS_SENDER, null, ContextCompat.RECEIVER_EXPORTED)
 
     val launcher = app.getSystemService(LauncherApps::class.java)
     val apps = if (!packages) {
