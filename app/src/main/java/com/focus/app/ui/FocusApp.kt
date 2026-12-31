@@ -36,6 +36,8 @@ fun FocusApp(
     dependencies: FocusDependencies,
     openProfile: ProfileRoute? = null,
     onProfileOpened: () -> Unit = {},
+    // Set only inside a user fOCUS made.
+    returnToMain: (() -> Unit)? = null,
 ) {
     val stored by dependencies.appearance.appearance.collectAsStateWithLifecycle<Appearance?>(null)
     // Wait for the saved theme so the default one never flashes first.
@@ -77,7 +79,12 @@ fun FocusApp(
                 onPauseOrDispose { }
             }
 
+            var openAll by rememberSaveable { mutableStateOf(false) }
+
             when {
+                // A home screen shortcut still goes to the screen it names.
+                returnToMain != null && !openAll && openProfile == null ->
+                    SecondSpaceHome(returnToMain, onOpenAll = { openAll = true })
                 // Wait for the stored flag so returning users never see the intro flash by.
                 onboardingCompleted == null -> Unit
                 onboardingCompleted == true || introDone ->

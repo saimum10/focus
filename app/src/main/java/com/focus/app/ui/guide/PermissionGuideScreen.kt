@@ -47,6 +47,7 @@ fun PermissionGuideScreen(
     management: DeviceManagement,
     secondSpace: SecondSpace,
     canRelinquish: Boolean,
+    onOpenProfiles: () -> Unit,
     onBack: () -> Unit,
 ) {
     var caps by remember { mutableStateOf(management.capabilities()) }
@@ -192,7 +193,7 @@ fun PermissionGuideScreen(
                 }
             }
         }
-        SecondSpaceSection(secondSpace, space, idle = canRelinquish) { space = secondSpace.state() }
+        SecondSpaceSection(secondSpace, space, onOpenProfiles)
         if (owner) {
             SectionLabel(stringResource(R.string.guide_release_heading))
             Paragraphs(stringResource(R.string.guide_release_body))

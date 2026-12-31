@@ -239,6 +239,7 @@ class FocusApplication : Application(), SessionControllerHolder, AppKillerHolder
     override fun onCreate() {
         super.onCreate()
         com.focus.app.device.ProfileAgentService.affiliate(this)
+        com.focus.app.device.ReturnToMain.refresh(this)
         // Restore a stored session (process death, restart) as soon as the process exists.
         applicationScope.launch {
             // Before the session: an app a broken Kill left suspended must not look like the person's own.

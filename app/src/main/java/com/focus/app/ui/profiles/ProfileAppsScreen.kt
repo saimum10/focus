@@ -40,7 +40,10 @@ fun ProfileAppsScreen(
     var adding by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf(AppFilter.All) }
-    var busy by remember { mutableStateOf(true) }
+    // True only while an action the person asked for is running.
+    var busy by remember { mutableStateOf(false) }
+    // Which view (installed or addable) has been read. A reload of the same view stays silent.
+    var loadedFor by remember { mutableStateOf<Boolean?>(null) }
     var result by remember { mutableStateOf<ActionResult?>(null) }
     var launchFailure by remember { mutableStateOf<Pair<String, LaunchResult>?>(null) }
     var opening by remember { mutableStateOf(false) }
@@ -62,15 +65,15 @@ fun ProfileAppsScreen(
         }
     }
     LaunchedEffect(tick, adding) {
-        busy = true
         list = guarded({ AppList(emptyList(), false, AppsProblem.Unreadable) }) { profileApps.list(userId) }
         candidates = if (adding) guarded({ emptyList<ProfileApp>() }) { profileApps.installable(userId) } else emptyList()
-        busy = false
+        loadedFor = adding
     }
 
     val manageable = list?.manageable == true
     val shown = (if (adding) candidates else list?.apps.orEmpty()).matching(query, filter)
-    val canChange = sessionIdle && !busy
+    val working = busy || loadedFor != adding
+    val canChange = sessionIdle && !working
 
     FocusScreen(title = stringResource(R.string.profile_apps_title, userId), onBack = onBack, scrollable = false) {
         OutlinedTextField(
@@ -86,14 +89,14 @@ fun ProfileAppsScreen(
             }
         }
         Row {
-            TextButton(onClick = { result = null; launchFailure = null; pinned = null; tick++ }, enabled = !busy) { Text(stringResource(R.string.profiles_refresh)) }
+            TextButton(onClick = { result = null; launchFailure = null; pinned = null; tick++ }, enabled = !working) { Text(stringResource(R.string.profiles_refresh)) }
             if (manageable) {
-                TextButton(onClick = { adding = !adding }, enabled = !busy) {
+                TextButton(onClick = { adding = !adding }, enabled = !working) {
                     Text(stringResource(if (adding) R.string.profile_apps_installed else R.string.profile_apps_add))
                 }
             }
         }
-        if (busy) NoteText(stringResource(R.string.profiles_working))
+        if (working) NoteText(stringResource(R.string.profiles_working))
         if (!sessionIdle) NoteText(stringResource(R.string.profile_apps_session))
         result?.let { NoteText(stringResource(resultName(it))) }
         launchFailure?.let { (label, reason) ->
@@ -166,7 +169,7 @@ fun ProfileAppsScreen(
                                             opening = false
                                         }
                                     },
-                                    enabled = !busy && !opening,
+                                    enabled = !working && !opening,
                                 ) { Text(stringResource(R.string.profile_apps_launch)) }
                                 if (canPin) {
                                     val label = stringResource(R.string.shortcut_app_label, item.label, userId)
@@ -182,7 +185,7 @@ fun ProfileAppsScreen(
                                                 ) }
                                             }
                                         },
-                                        enabled = !busy,
+                                        enabled = !working,
                                     ) { Text(stringResource(R.string.shortcut_add_short)) }
                                 }
                             }

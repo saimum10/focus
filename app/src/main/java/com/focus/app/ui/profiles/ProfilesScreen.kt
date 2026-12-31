@@ -12,6 +12,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import com.focus.app.R
 import com.focus.app.domain.*
 import com.focus.app.ui.components.*
@@ -34,6 +36,7 @@ fun ProfilesScreen(
     focusUserId: Int? = null,
     onOpenOem: (() -> Unit)? = null,
     onOpenDetails: ((Int) -> Unit)? = null,
+    onRename: (Long, String) -> Unit = { _, _ -> },
 ) {
     val scope = rememberCoroutineScope()
     var tick by remember { mutableIntStateOf(0) }
@@ -45,9 +48,12 @@ fun ProfilesScreen(
     var name by rememberSaveable { mutableStateOf("") }
     var type by rememberSaveable { mutableStateOf(NewProfileType.FullUser) }
     var deleting by remember { mutableStateOf<ProfileInfo?>(null) }
+    var renaming by remember { mutableStateOf<ProfileInfo?>(null) }
     // The user id it was for, so the answer shows on that card.
     var switched by remember { mutableStateOf<Pair<Int, SwitchResult>?>(null) }
     var shortcutFor by remember { mutableStateOf<ProfileInfo?>(null) }
+    // The switch waiting for a yes.
+    var confirming by remember { mutableStateOf<(() -> Unit)?>(null) }
     var pinned by remember { mutableStateOf<Pair<Int, PinResult>?>(null) }
 
     fun pin(kind: ShortcutKind, userId: Int, serial: Long?, label: String, longLabel: String) {
@@ -107,16 +113,27 @@ fun ProfilesScreen(
         }
     }
 
+    confirming?.let { proceed ->
+        SwitchConfirmDialog(
+            onConfirm = {
+                confirming = null
+                proceed()
+            },
+            onDismiss = { confirming = null },
+        )
+    }
+
     val title = if (focusUserId == null) R.string.profiles_title else R.string.profile_dashboard_title
     FocusScreen(title = stringResource(title), onBack = onBack) {
-        SecondaryButton(stringResource(R.string.profiles_refresh), { tick++ }, enabled = !loading && !busy)
-        if (loading) NoteText(stringResource(R.string.profiles_loading))
+        SecondaryButton(stringResource(R.string.profiles_refresh), { tick++ }, enabled = !busy)
+        // Only before the first answer: a later reload keeps the page as it is, so nothing jumps.
+        if (loading && listing == null) NoteText(stringResource(R.string.profiles_loading))
         if (busy) NoteText(stringResource(R.string.profiles_working))
         result?.let { NoteText(resultText(it)) }
         listing?.let { list ->
             list.error?.let {
                 NoteText(stringResource(R.string.profiles_list_error, it))
-                SecondaryButton(stringResource(R.string.pm_retry), { tick++ }, enabled = !loading && !busy)
+                SecondaryButton(stringResource(R.string.pm_retry), { tick++ }, enabled = !busy)
             }
             if (!list.complete) {
                 NoteText(stringResource(R.string.profiles_partial))
@@ -128,7 +145,7 @@ fun ProfilesScreen(
             if (focusUserId == null && canReturn && list.profiles.none { it.userId == 0 }) {
                 PrimaryButton(
                     stringResource(R.string.profile_switch_main),
-                    { switchTo(0) { switching.returnToMain() } },
+                    { confirming = { switchTo(0) { switching.returnToMain() } } },
                     enabled = !busy,
                 )
                 switched?.takeIf { it.first == 0 }?.let { NoteText(switchText(it.second)) }
@@ -178,7 +195,11 @@ fun ProfilesScreen(
                         } else {
                             PrimaryButton(
                                 stringResource(R.string.profile_switch),
-                                { switchTo(profile.userId) { switching.switch(profile.userId, profile.serial) } },
+                                {
+                                    confirming = {
+                                        switchTo(profile.userId) { switching.switch(profile.userId, profile.serial) }
+                                    }
+                                },
                                 // The way back to the main user stays open during a session.
                                 enabled = !busy && status == CapabilityStatus.AVAILABLE &&
                                     (sessionIdle || profile.userId == 0),
@@ -198,7 +219,11 @@ fun ProfilesScreen(
                     if (!shortcuts.supported) NoteText(stringResource(R.string.shortcut_unsupported))
                     pinned?.takeIf { it.first == profile.userId }?.let { NoteText(stringResource(pinName(it.second))) }
                     if (profile.type == ProfileType.Clone) NoteText(stringResource(R.string.profiles_clone_note))
-                    if (profile.canDelete) {
+                    // Managing happens on the full list only, not on the one-profile dashboard.
+                    if (focusUserId == null && profile.type == ProfileType.FullUser && profile.userId != 0 && profile.serial >= 0) {
+                        SecondaryButton(stringResource(R.string.pm_rename), { renaming = profile }, enabled = !busy)
+                    }
+                    if (focusUserId == null && profile.canDelete) {
                         SecondaryButton(
                             stringResource(R.string.profiles_delete),
                             { deleting = profile },
@@ -280,10 +305,34 @@ fun ProfilesScreen(
         )
     }
 
+    renaming?.let { profile ->
+        var typed by remember(profile.serial) { mutableStateOf(profile.name.orEmpty()) }
+        AlertDialog(
+            onDismissRequest = { renaming = null },
+            title = { Text(stringResource(R.string.pm_rename)) },
+            text = {
+                OutlinedTextField(
+                    value = typed,
+                    onValueChange = { typed = it.take(30) },
+                    label = { Text(stringResource(R.string.profiles_name)) },
+                    singleLine = true,
+                )
+            },
+            confirmButton = {
+                TextButton(enabled = typed.isNotBlank(), onClick = {
+                    renaming = null
+                    onRename(profile.serial, typed)
+                    tick++
+                }) { Text(stringResource(R.string.pm_rename)) }
+            },
+            dismissButton = { TextButton(onClick = { renaming = null }) { Text(stringResource(R.string.kill_cancel)) } },
+        )
+    }
+
     deleting?.let { profile ->
-        // A profile made elsewhere may hold data nobody expects to lose: the user id has to be typed.
+        // Deleting erases everything in the user, so its id always has to be typed.
         var typed by remember(profile.serial) { mutableStateOf("") }
-        val confirmed = profile.isManagedByFocus || typed.trim() == profile.userId.toString()
+        val confirmed = typed.trim() == profile.userId.toString()
         AlertDialog(
             onDismissRequest = { deleting = null },
             title = { Text(stringResource(R.string.profiles_delete_title)) },
@@ -291,15 +340,16 @@ fun ProfilesScreen(
                 val label = profile.name ?: stringResource(R.string.profiles_unnamed, profile.userId)
                 Column {
                     Text(stringResource(R.string.profiles_delete_body, label, profile.userId))
-                    if (!profile.isManagedByFocus) {
-                        NoteText(stringResource(R.string.pm_delete_foreign, profile.userId))
-                        OutlinedTextField(
-                            value = typed,
-                            onValueChange = { typed = it },
-                            label = { Text(stringResource(R.string.profiles_user_id)) },
-                            singleLine = true,
-                        )
-                    }
+                    val warning = if (profile.isManagedByFocus) R.string.pm_delete_type else R.string.pm_delete_foreign
+                    // Passed as text so the digits match what has to be typed in every locale.
+                    NoteText(stringResource(warning, profile.userId.toString()))
+                    OutlinedTextField(
+                        value = typed,
+                        onValueChange = { typed = it },
+                        label = { Text(stringResource(R.string.profiles_user_id)) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    )
                 }
             },
             confirmButton = {

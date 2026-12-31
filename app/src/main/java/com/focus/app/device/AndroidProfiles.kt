@@ -82,7 +82,7 @@ internal class AndroidProfiles(
                 profiles = found.map {
                     val more = details.getValue(it.id)
                     ProfileInfo(
-                        it.id, serialOf(it.id), it.name, it.type, more.state, it.id == myId, more.apps, more.userApps,
+                        it.id, serialOf(it.id), secondSpace.nameOf(serialOf(it.id)) ?: it.name, it.type, more.state, it.id == myId, more.apps, more.userApps,
                         parentId = parents[it.id],
                     )
                 },
@@ -130,7 +130,8 @@ internal class AndroidProfiles(
             }
             // Seen from the main user, every other handle in userProfiles is one of its profiles.
             val parent = if (myId == 0 && id != 0 && user in users.userProfiles) 0 else null
-            ProfileInfo(id, users.getSerialNumberForUser(user), null, type, state, id == myId, apps, parentId = parent)
+            val serial = users.getSerialNumberForUser(user)
+            ProfileInfo(id, serial, secondSpace.nameOf(serial), type, state, id == myId, apps, parentId = parent)
         }
         return ProfileListing(profiles, complete = false, error = error)
     }

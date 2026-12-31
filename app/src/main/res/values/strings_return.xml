@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="return_main">Back to main profile</string>
+    <string name="return_main_text">Tap to leave this profile</string>
+    <string name="return_open_all">Open fOCUS</string>
+</resources>

@@ -147,7 +147,7 @@ fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifi
         onClick = onClick,
         enabled = enabled,
         shape = MaterialTheme.shapes.medium,
-        modifier = modifier.fillMaxWidth().heightIn(min = 52.dp),
+        modifier = modifier.fillMaxWidth().padding(vertical = MaterialTheme.spacing.xs).heightIn(min = 52.dp),
     ) { Text(text, style = MaterialTheme.typography.labelLarge) }
 }
 
@@ -158,7 +158,7 @@ fun SecondaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modi
         enabled = enabled,
         shape = MaterialTheme.shapes.medium,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = modifier.fillMaxWidth().heightIn(min = 52.dp),
+        modifier = modifier.fillMaxWidth().padding(vertical = MaterialTheme.spacing.xs).heightIn(min = 52.dp),
     ) { Text(text, style = MaterialTheme.typography.labelLarge) }
 }
 

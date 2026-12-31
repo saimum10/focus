@@ -18,14 +18,27 @@ class AndroidSecondSpace(private val context: Context) : SecondSpace {
     private val users get() = context.getSystemService(UserManager::class.java)
     private val admin = ComponentName(context, FocusDeviceAdminReceiver::class.java)
 
+    /** Android tells no app another user's name, so fOCUS keeps its own, by serial number. */
+    private val labels get() = context.getSharedPreferences("space_names", Context.MODE_PRIVATE)
+
+    fun nameOf(serial: Long): String? = labels.getString(serial.toString(), null)
+
+    override fun rename(id: Long, name: String) {
+        if (name.isNotBlank()) labels.edit().putString(id.toString(), name.trim()).apply()
+    }
+
     override fun state(): SpaceState {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return SpaceState()
         return try {
             when {
-                dpm.isDeviceOwnerApp(context.packageName) -> SpaceState(
-                    canManage = true,
-                    spaces = dpm.getSecondaryUsers(admin).map { users.getSerialNumberForUser(it) },
-                )
+                dpm.isDeviceOwnerApp(context.packageName) -> {
+                    val found = dpm.getSecondaryUsers(admin).map { users.getSerialNumberForUser(it) }
+                    SpaceState(
+                        canManage = true,
+                        spaces = found,
+                        names = found.mapNotNull { id -> nameOf(id)?.let { id to it } }.toMap(),
+                    )
+                }
                 dpm.isProfileOwnerApp(context.packageName) && !users.isSystemUser -> {
                     // Set here because this is the first code sure to run inside the new user.
                     dpm.setAffiliationIds(admin, setOf(AFFILIATION))
@@ -38,28 +51,27 @@ class AndroidSecondSpace(private val context: Context) : SecondSpace {
         }
     }
 
-    override fun create(): String? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return "Android 9+"
-        return try {
-            if (createUser("fOCUS space") == null) "No user was created" else null
-        } catch (e: RuntimeException) {
-            e.message ?: e.javaClass.simpleName
-        }
-    }
-
     /** A secondary user made as Device Owner. Throws what the system throws. */
     @RequiresApi(Build.VERSION_CODES.P)
     internal fun createUser(name: String): UserHandle? {
         dpm.setAffiliationIds(admin, setOf(AFFILIATION))
+        // Android's own "End session" in users like this one, beside what fOCUS shows there.
+        dpm.setLogoutEnabled(admin, true)
         val flags = DevicePolicyManager.SKIP_SETUP_WIZARD or DevicePolicyManager.LEAVE_ALL_SYSTEM_APPS_ENABLED
-        return dpm.createAndManageUser(admin, name, admin, null, flags)
+        val user = dpm.createAndManageUser(admin, name, admin, null, flags)
+        if (user != null) rename(users.getSerialNumberForUser(user), name)
+        return user
     }
 
-    override fun enter(id: Long): Boolean =
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && onSpace(id) { dpm.switchUser(admin, it) }
-
-    override fun delete(id: Long): Boolean =
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && onSpace(id) { dpm.removeUser(admin, it) }
+    /** For users made before this was switched on at creation. Does nothing without Device Owner. */
+    fun allowLogout() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
+        try {
+            if (dpm.isDeviceOwnerApp(context.packageName)) dpm.setLogoutEnabled(admin, true)
+        } catch (_: SecurityException) {
+            // Ownership just changed: the next start tries again.
+        }
+    }
 
     override fun returnToMain(): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false
@@ -81,15 +93,6 @@ class AndroidSecondSpace(private val context: Context) : SecondSpace {
             }
         } catch (_: SecurityException) {
             // Ownership just changed, or the system refused: the session itself goes on.
-        }
-    }
-
-    private fun onSpace(id: Long, work: (UserHandle) -> Boolean): Boolean {
-        val user = users.getUserForSerialNumber(id) ?: return false
-        return try {
-            work(user)
-        } catch (_: SecurityException) {
-            false
         }
     }
 }

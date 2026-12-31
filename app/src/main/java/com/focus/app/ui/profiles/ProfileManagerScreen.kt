@@ -43,7 +43,8 @@ fun AppManagerScreen(profiles: Profiles, onOpenApps: (Int) -> Unit, onBack: () -
         loading = false
     }
     FocusScreen(title = stringResource(title), onBack = onBack) {
-        if (loading) NoteText(stringResource(R.string.profiles_loading))
+        // Only before the first answer: a later reload keeps the page as it is, so nothing jumps.
+        if (loading && listing == null) NoteText(stringResource(R.string.profiles_loading))
         listing?.let { list ->
             list.error?.let { NoteText(stringResource(R.string.profiles_list_error, it)) }
             if (!list.complete) NoteText(stringResource(R.string.profiles_partial))
@@ -52,7 +53,7 @@ fun AppManagerScreen(profiles: Profiles, onOpenApps: (Int) -> Unit, onBack: () -
                 NavRow(name, stringResource(R.string.pm_user, profile.userId)) { onOpenApps(profile.userId) }
             }
         }
-        SecondaryButton(stringResource(R.string.profiles_refresh), { tick++ }, enabled = !loading)
+        SecondaryButton(stringResource(R.string.profiles_refresh), { tick++ })
     }
 }
 
@@ -71,13 +72,13 @@ fun CapabilitiesScreen(
     var failure by remember { mutableStateOf<String?>(null) }
     DisposableEffect(Unit) { onDispose { apps.close() } }
     LaunchedEffect(tick) {
-        checked = null
-        failure = null
-        checked = guarded({ failure = it; emptyList() }) {
+        var error: String? = null
+        checked = guarded({ error = it; emptyList() }) {
             profiles.list().profiles.map { profile ->
                 profile to guarded({ AppList(emptyList(), false, AppsProblem.Unreadable) }) { apps.list(profile.userId) }
             }
         }
+        failure = error
     }
     var caps by remember { mutableStateOf(profiles.capabilities()) }
     LifecycleResumeEffect(Unit) {

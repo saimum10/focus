@@ -21,6 +21,7 @@ import com.focus.app.ui.FocusDependencies
 import com.focus.app.ui.ProfileRoute
 import com.focus.app.ui.profileRouteIntent
 import com.focus.app.ui.theme.FocusTheme
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -53,6 +54,7 @@ class ProfileShortcutActivity : ComponentActivity() {
             var gone by remember { mutableStateOf(false) }
             var switched by remember { mutableStateOf<SwitchResult?>(null) }
             var launched by remember { mutableStateOf<LaunchResult?>(null) }
+            var confirming by remember { mutableStateOf<CompletableDeferred<Boolean>?>(null) }
 
             LaunchedEffect(Unit) {
                 if (target == null || !dependencies.shortcuts.isCurrent(target)) {
@@ -71,6 +73,14 @@ class ProfileShortcutActivity : ComponentActivity() {
                         if (result == LaunchResult.Started) finish() else launched = result
                     }
                     ShortcutKind.Switch -> {
+                        val answer = CompletableDeferred<Boolean>()
+                        confirming = answer
+                        val confirmed = answer.await()
+                        confirming = null
+                        if (!confirmed) {
+                            finish()
+                            return@LaunchedEffect
+                        }
                         working = true
                         val result = switch(dependencies, target)
                         working = false
@@ -95,6 +105,12 @@ class ProfileShortcutActivity : ComponentActivity() {
                     working -> stringResource(R.string.profiles_working)
                     gone -> stringResource(R.string.shortcut_profile_gone)
                     else -> switched?.let { switchText(it) } ?: launched?.let { stringResource(launchName(it)) }
+                }
+                confirming?.let { answer ->
+                    SwitchConfirmDialog(
+                        onConfirm = { answer.complete(true) },
+                        onDismiss = { answer.complete(false) },
+                    )
                 }
                 if (message != null) {
                     AlertDialog(

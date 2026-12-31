@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="profile_switch">Switch</string>
-    <string name="profile_switch_main">Switch to main user</string>
+    <string name="profile_switch_main">Back to main profile</string>
     <string name="profile_switch_clone_note">A clone profile has no screen of its own. Switch starts it if needed and opens its apps.</string>
     <string name="profile_switch_work_note">A work profile has no screen of its own. Switch turns it on if allowed and opens its apps.</string>
     <string name="profile_switch_done">Switched.</string>
@@ -12,4 +12,5 @@
     <string name="profile_switch_separate">This profile belongs to another user. Switch to that user first.</string>
     <string name="profile_switch_toggle">The work profile is paused and Android does not let fOCUS turn it on. Use the work profile switch in Quick Settings, then try again.</string>
     <string name="profile_switch_not_started">The profile did not start.</string>
+    <string name="switch_confirm_message">Are you sure to switch?</string>
 </resources>

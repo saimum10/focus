@@ -512,6 +512,7 @@ fun FocusNavHost(
                 onBack = back,
                 onOpenOem = { navController.navigate("oem") },
                 onOpenDetails = { navController.navigate("profile_dashboard/$it") },
+                onRename = dependencies.secondSpace::rename,
             )
         }
 
@@ -621,6 +622,7 @@ fun FocusNavHost(
                 management = dependencies.management,
                 secondSpace = dependencies.secondSpace,
                 canRelinquish = state.allowsNewSession,
+                onOpenProfiles = { navController.navigate("profiles") },
                 onBack = back,
             )
         }

@@ -52,7 +52,11 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        if (savedInstanceState == null) route = intent.profileRoute()
+        if (savedInstanceState == null) {
+            route = intent.profileRoute()
+            // Only does something inside a user fOCUS made. Posted, so the activity is on screen.
+            window.decorView.post { com.focus.app.device.ReturnToMain.askForTile(this) }
+        }
         val app = application as FocusApplication
         val dependencies = app.dependencies
         // Lock Task can only be started from a visible activity, so it is followed only while
@@ -72,8 +76,19 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        val returnToMain: (() -> Unit)? =
+            if (com.focus.app.device.ReturnToMain.inSecondSpace(this)) {
+                { com.focus.app.device.ReturnToMain.go(this) }
+            } else {
+                null
+            }
         setContent {
-            FocusApp(dependencies = dependencies, openProfile = route, onProfileOpened = { route = null })
+            FocusApp(
+                dependencies = dependencies,
+                openProfile = route,
+                onProfileOpened = { route = null },
+                returnToMain = returnToMain,
+            )
         }
     }
 

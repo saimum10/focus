@@ -96,14 +96,10 @@
     <string name="space_heading">Second space</string>
     <string name="space_note">A separate Android user with its own apps and logins. fOCUS does not block apps inside it. Switching users is blocked while a session runs.</string>
     <string name="space_blocked">Not available while a session is running.</string>
-    <string name="space_create">Create second space</string>
-    <string name="space_enter">Open space %1$d</string>
-    <string name="space_delete">Delete space %1$d</string>
-    <string name="space_delete_body">All apps, files and logins in this space are erased.</string>
     <string name="space_delete_action">Delete</string>
-    <string name="space_return">Return to main user</string>
+    <string name="space_return">Back to main profile</string>
     <string name="space_failed">The system refused. Nothing was changed.</string>
-    <string name="space_blocks_release">Delete the second space first. Device Owner cannot be set again while it exists.</string>
+    <string name="space_blocks_release">Delete the other users first, on the Users and profiles page. Device Owner cannot be set again while they exist.</string>
     <string name="guide_release_blocked">Not available while a session is running.</string>
     <string name="guide_release_failed">fOCUS could not give up Device Owner status. Nothing was changed.</string>
 
@@ -479,7 +475,7 @@
     <string name="quick_controls">Quick controls</string>
     <string name="quick_start">Start focus</string>
     <string name="home_blocking">Blocking</string>
-    <string name="quick_kill">Kill all</string>
+    <string name="quick_kill">Kill all apps</string>
     <string name="quick_reels">Reels block</string>
     <string name="screen_time">Screen time today</string>
     <string name="screen_time_allow">Allow Usage access</string>
@@ -522,7 +518,7 @@
     <string name="kill_shortcut_asked">Confirm it in your launcher.</string>
     <string name="kill_shortcut_unsupported">Unsupported by this launcher.</string>
     <string name="kill_tile_add">Quick Settings tile</string>
-    <string name="kill_tile_manual">Edit Quick Settings and drag the “Kill all” tile in.</string>
+    <string name="kill_tile_manual">Edit Quick Settings and drag the “Kill all apps” tile in.</string>
     <string name="kill_add">Add</string>
     <string name="kill_test_run">Check</string>
     <string name="kill_quick_access">Quick access</string>
@@ -761,5 +757,7 @@
     <string name="pm_cap_launch">Launch apps</string>
     <string name="pm_cap_install">Install apps</string>
     <string name="pm_cap_uninstall">Uninstall apps</string>
-    <string name="pm_delete_foreign">fOCUS did not create this profile. Its apps, photos and files will be erased for good. Type %1$d to confirm.</string>
+    <string name="pm_delete_foreign">fOCUS did not create this profile. Its apps, photos and files will be erased for good. Type %1$s to confirm.</string>
+    <string name="pm_delete_type">Type user ID %1$s to confirm.</string>
+    <string name="pm_rename">Rename</string>
 </resources>
