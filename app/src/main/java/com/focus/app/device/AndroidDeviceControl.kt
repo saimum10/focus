@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Process
 import android.provider.Settings
 import androidx.core.content.ContextCompat
 import com.focus.app.domain.DebugLog
@@ -25,6 +26,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.merge
 import rikka.shizuku.Shizuku
+
+private const val UIDS_PER_USER = 100_000
 
 /** `UserManager.DISALLOW_APPS_CONTROL`: no force stop, no clearing data, no disabling from Settings. */
 private const val NO_CONTROL_APPS = "no_control_apps"
@@ -52,7 +55,7 @@ class AndroidDeviceControl(
     private val admin = ComponentName(app, FocusDeviceAdminReceiver::class.java)
 
     internal val gateway = ShizukuGateway(app)
-    internal val shizuku = ShizukuShell(gateway.transport, gateway::packageSuspended)
+    internal val shizuku = ShizukuShell(gateway.transport, Process.myUid() / UIDS_PER_USER, gateway::packageSuspended)
 
     internal fun isOwner(): Boolean =
         dpm?.let { it.isDeviceOwnerApp(app.packageName) && it.isAdminActive(admin) } == true

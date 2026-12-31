@@ -40,7 +40,7 @@ class ShellTimerScriptTest {
     }
 
     private fun start(seconds: Int, keys: String, pkg: String) =
-        run(ShizukuShell.TIMER_START_SCRIPT, seconds.toString(), keys, pkg)
+        run(ShizukuShell.TIMER_START_SCRIPT, seconds.toString(), keys, "10", pkg)
 
     private fun recorded() = if (calls.exists()) calls.readLines() else emptyList()
 
@@ -54,7 +54,7 @@ class ShellTimerScriptTest {
         val deadline = System.currentTimeMillis() + 15_000
         while (File(dir, "pid").exists() && System.currentTimeMillis() < deadline) Thread.sleep(200)
         assertEquals(
-            listOf("unsuspend --user 0 com.a.one", "set-user-restriction --user 0 no_control_apps 0"),
+            listOf("unsuspend --user 10 com.a.one", "set-user-restriction --user 10 no_control_apps 0"),
             recorded(),
         )
         assertEquals("stopped", run(ShizukuShell.TIMER_CHECK_SCRIPT))

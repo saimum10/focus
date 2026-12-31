@@ -57,7 +57,7 @@ class FocusApplication : Application(), SessionControllerHolder, AppKillerHolder
     override val autoTasks by lazy {
         com.focus.app.domain.AutoTasks(com.focus.app.device.AndroidAutoPlatform(this) { task ->
             when (task.action) {
-                com.focus.app.domain.AutoAction.KillAll -> { appKiller.killAll(); true }
+                com.focus.app.domain.AutoAction.KillAll -> appKiller.killNow()
                 com.focus.app.domain.AutoAction.StartFocus -> sessionController.start(
                     com.focus.app.domain.SessionPlan(com.focus.app.domain.FocusMode.FullFocus, emptySet(), task.minutes),
                 ) == com.focus.app.domain.StartResult.Started
@@ -109,12 +109,12 @@ class FocusApplication : Application(), SessionControllerHolder, AppKillerHolder
     fun startLimit() = com.focus.app.device.LimitService.start(this)
 
     /** After a restart or update: release what a broken run left and restart the screen-off watcher. */
-    override suspend fun restoreKill() {
+    override suspend fun restoreKill(): Boolean {
         appKiller.recover()
         if (limitPlatform.load().next.any { it > 0 } || limitPlatform.owned().isNotEmpty()) {
             com.focus.app.device.LimitService.start(this)
         }
-        screenOffKill.sync(killRepository.settings.first().autoOnScreenOff)
+        return screenOffKill.sync(killRepository.settings.first().autoOnScreenOff)
     }
 
     /** Applies and removes the real restrictions; also what the UI asks about device capabilities. */

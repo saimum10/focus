@@ -4,6 +4,7 @@ import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -14,6 +15,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.focus.app.FocusApplication
+import com.focus.app.R
 import kotlinx.coroutines.launch
 import java.io.IOException
 
@@ -71,7 +73,9 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 try {
-                    app.restoreKill()
+                    if (!app.restoreKill()) {
+                        Toast.makeText(this@MainActivity, R.string.kill_screen_off_failed, Toast.LENGTH_LONG).show()
+                    }
                 } catch (_: IOException) {
                 }
             }

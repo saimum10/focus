@@ -177,6 +177,12 @@ interface AppKiller {
     /** Like [killAll], but does nothing during a call. */
     fun killOnScreenOff()
 
+    /**
+     * For scheduled tasks: runs now and returns when the run has finished. False during a call,
+     * while another run is going, when blocked, or when nothing could be stopped.
+     */
+    suspend fun killNow(): Boolean
+
     fun testOwnerMethod()
 
     fun dismiss()
@@ -197,5 +203,6 @@ interface ScreenOffKillControl {
 interface AppKillerHolder {
     val appKiller: AppKiller
 
-    suspend fun restoreKill()
+    /** False when the screen-off watcher is switched on but the system did not let it start. */
+    suspend fun restoreKill(): Boolean
 }

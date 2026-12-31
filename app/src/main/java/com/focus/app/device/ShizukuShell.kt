@@ -15,6 +15,8 @@ import com.focus.app.domain.ShizukuFailure
  */
 internal class ShizukuShell(
     private val shell: ShellTransport,
+    /** The Android user fOCUS runs in. Every command acts on this user, never on another one. */
+    private val userId: Int,
     private val packageSuspended: (String) -> Boolean?,
 ) {
     /** Packages `pm` confirmed suspended in this process, used only while their state cannot be read. */
@@ -32,7 +34,7 @@ internal class ShizukuShell(
         val invalid = packages - valid.toSet()
         if (valid.isEmpty()) return invalid
         val verb = if (suspended) "suspend" else "unsuspend"
-        val script = "for p in \"\$@\"; do pm $verb --user 0 \"\$p\" 2>&1 </dev/null; done"
+        val script = "for p in \"\$@\"; do pm $verb --user $userId \"\$p\" 2>&1 </dev/null; done"
         val output = run(verb, script, valid, SUSPEND_TIMEOUT_SECONDS)
         val wanted = "new suspended state: $suspended"
         val said = output.lineSequence().map { it.trim() }
@@ -52,17 +54,17 @@ internal class ShizukuShell(
         return invalid + unconfirmed
     }
 
-    /** Force-stops [packages] for the main user with `am force-stop`. Best effort: nothing is reported back. */
+    /** Force-stops [packages] for [userId] with `am force-stop`. Best effort: nothing is reported back. */
     fun forceStop(packages: Set<String>) {
         val valid = packages.filter { PACKAGE_NAME.matches(it) }
         if (valid.isEmpty()) return
-        run("stop", "for p in \"\$@\"; do am force-stop --user 0 \"\$p\" >/dev/null 2>&1 </dev/null; done", valid, STOP_TIMEOUT_SECONDS)
+        run("stop", "for p in \"\$@\"; do am force-stop --user $userId \"\$p\" >/dev/null 2>&1 </dev/null; done", valid, STOP_TIMEOUT_SECONDS)
     }
 
-    /** Removes a system app for the main user, or brings it back. The caller reads the result back. */
+    /** Removes a system app for [userId], or brings it back. The caller reads the result back. */
     fun systemPackage(name: String, restore: Boolean) {
         require(PACKAGE_NAME.matches(name))
-        val verb = if (restore) "cmd package install-existing --user 0" else "pm uninstall --user 0"
+        val verb = if (restore) "cmd package install-existing --user $userId" else "pm uninstall --user $userId"
         run("package", "$verb \"$1\" 2>&1", listOf(name), BLOCK_TIMEOUT_SECONDS)
     }
 
@@ -82,7 +84,7 @@ internal class ShizukuShell(
         return result
     }
 
-    /** The subset of [packages] that is confirmed suspended for the main user. */
+    /** The subset of [packages] that is confirmed suspended for [userId]. */
     fun suspendedAmong(packages: Set<String>): Set<String> {
         val valid = packages.filter { PACKAGE_NAME.matches(it) }
         val states = readStates(valid)
@@ -126,8 +128,8 @@ internal class ShizukuShell(
     /**
      * Sets the `no_uninstall_apps` (no uninstalling) and `no_control_apps` (no force stop, no clearing data,
      * no disabling from Settings) user restrictions with `pm set-user-restriction`.
-     * Blocking counts only if BOTH commands succeeded and `dumpsys user` lists BOTH restrictions, so a silent
-     * failure of one of them is never reported as protection.
+     * Blocking counts only if BOTH commands succeeded and `dumpsys user` lists BOTH restrictions on [userId],
+     * so a silent failure of one of them is never reported as protection.
      * Un-blocking counts if both commands succeeded or neither restriction is listed (nothing to undo).
      */
     fun setUninstallBlocked(blocked: Boolean, keys: Set<String> = PROTECTION_KEYS): Boolean {
@@ -136,15 +138,17 @@ internal class ShizukuShell(
         // Keys are the two constants above, never outside input.
         val script = keys.joinToString("") { key ->
             val tag = if (key == "no_uninstall_apps") "uninstall" else "control"
-            "pm set-user-restriction --user 0 $key $value >/dev/null 2>&1; echo \"$tag=\$?\"; "
+            "pm set-user-restriction --user $userId $key $value >/dev/null 2>&1; echo \"$tag=\$?\"; "
         } +
             RESTRICTION_LISTING_SCRIPT
-        val lines = run("uninstall-block", script, emptyList(), BLOCK_TIMEOUT_SECONDS).lines().map { it.trim() }
-        val listingRead = "listing-failed" !in lines
+        val output = run("uninstall-block", script, emptyList(), BLOCK_TIMEOUT_SECONDS)
+        val lines = output.lines().map { it.trim() }
+        val listed = ownRestrictions(output)
+        val listingRead = listed != null
         val uninstallOk = "no_uninstall_apps" !in keys || "uninstall=0" in lines
         val controlOk = "no_control_apps" !in keys || "control=0" in lines
-        val uninstallListed = "uninstall-listed" in lines
-        val controlListed = "control-listed" in lines
+        val uninstallListed = listed?.contains("no_uninstall_apps") == true
+        val controlListed = listed?.contains("no_control_apps") == true
         note(
             "protection ${if (blocked) "on" else "off"}: no_uninstall_apps ok=$uninstallOk listed=$uninstallListed; " +
                 "no_control_apps ok=$controlOk listed=$controlListed",
@@ -156,22 +160,33 @@ internal class ShizukuShell(
         }
     }
 
-    /** Which protection restrictions the system lists now. Throws if the listing cannot be read. */
-    fun listedRestrictions(): Set<String> {
-        val lines = run("protection-baseline", RESTRICTION_LISTING_SCRIPT, emptyList(), BLOCK_TIMEOUT_SECONDS)
-            .lines().map { it.trim() }
-        if ("listing-failed" in lines) throw ShellException(ShizukuFailure.CommandFailed, "user restrictions cannot be read")
-        return buildSet {
-            if ("uninstall-listed" in lines) add("no_uninstall_apps")
-            if ("control-listed" in lines) add("no_control_apps")
-        }
-    }
+    /** Which protection restrictions are set on [userId] now. Throws if the listing cannot be read. */
+    fun listedRestrictions(): Set<String> =
+        ownRestrictions(run("protection-baseline", RESTRICTION_LISTING_SCRIPT, emptyList(), BLOCK_TIMEOUT_SECONDS))
+            ?: throw ShellException(ShizukuFailure.CommandFailed, "user restrictions cannot be read")
 
     /** Whether the system lists BOTH protection restrictions right now; null when that cannot be read. */
-    fun uninstallBlockListed(): Boolean? {
-        val lines = run("protection-check", RESTRICTION_LISTING_SCRIPT, emptyList(), BLOCK_TIMEOUT_SECONDS).lines().map { it.trim() }
-        if ("listing-failed" in lines) return null
-        return "uninstall-listed" in lines && "control-listed" in lines
+    fun uninstallBlockListed(): Boolean? =
+        ownRestrictions(run("protection-check", RESTRICTION_LISTING_SCRIPT, emptyList(), BLOCK_TIMEOUT_SECONDS))
+            ?.containsAll(PROTECTION_KEYS)
+
+    /**
+     * The protection restrictions in the `Restrictions:` section of [userId]'s own block of `dumpsys user`,
+     * which is what `pm set-user-restriction` changes. Other users, device policy and guest sections do not
+     * count. Null when the block or the section is not there, so "absent" is never guessed.
+     */
+    private fun ownRestrictions(dump: String): Set<String>? {
+        fun indent(line: String) = line.length - line.trimStart().length
+        val lines = dump.lines()
+        val start = lines.indexOfFirst { it.trimStart().startsWith("UserInfo{$userId:") }
+        if (start < 0) return null
+        val user = lines.drop(start + 1).takeWhile { it.isBlank() || indent(it) > indent(lines[start]) }
+        val title = user.indexOfFirst { it.trim() == "Restrictions:" }
+        if (title < 0) return null
+        return user.drop(title + 1)
+            .takeWhile { indent(it) > indent(user[title]) }
+            .map { it.trim() }
+            .filterTo(HashSet()) { it in PROTECTION_KEYS }
     }
 
     /**
@@ -190,7 +205,7 @@ internal class ShizukuShell(
         val valid = packages.filter { PACKAGE_NAME.matches(it) }
         if (valid.isEmpty() || remainingSeconds <= 0L) return false
         val keys = restrictions.filter { it in PROTECTION_KEYS }.joinToString(",").ifEmpty { "-" }
-        val output = run("timer-start", shellScript(TIMER_START_SCRIPT), listOf(remainingSeconds.toString(), keys) + valid, TIMER_TIMEOUT_SECONDS)
+        val output = run("timer-start", timerScript(TIMER_START_SCRIPT), listOf(remainingSeconds.toString(), keys, userId.toString()) + valid, TIMER_TIMEOUT_SECONDS)
         val started = output.lineSequence().any { it.trim() == "started" }
         note("timer start: ${valid.size} apps, ${remainingSeconds}s, confirmed=$started")
         return started
@@ -198,7 +213,7 @@ internal class ShizukuShell(
 
     /** Stops the shell timer and removes its files. True when no timer is left (also when none was running). */
     fun cancelUnblockTimer(): Boolean {
-        val output = run("timer-cancel", shellScript(TIMER_CANCEL_SCRIPT), emptyList(), TIMER_TIMEOUT_SECONDS)
+        val output = run("timer-cancel", timerScript(TIMER_CANCEL_SCRIPT), emptyList(), TIMER_TIMEOUT_SECONDS)
         val cancelled = output.lineSequence().any { it.trim() == "cancelled" }
         note("timer cancel: confirmed=$cancelled")
         return cancelled
@@ -206,12 +221,18 @@ internal class ShizukuShell(
 
     /** Whether the shell timer is alive right now; null when the answer cannot be understood. */
     fun unblockTimerRunning(): Boolean? {
-        val lines = run("timer-check", shellScript(TIMER_CHECK_SCRIPT), emptyList(), TIMER_TIMEOUT_SECONDS).lines().map { it.trim() }
+        val lines = run("timer-check", timerScript(TIMER_CHECK_SCRIPT), emptyList(), TIMER_TIMEOUT_SECONDS).lines().map { it.trim() }
         return when {
             "running" in lines -> true
             "stopped" in lines -> false
             else -> null
         }
+    }
+
+    /** The shell user is shared by all Android users, so each one needs its own timer directory. */
+    private fun timerScript(text: String): String {
+        val script = shellScript(text)
+        return if (userId == 0) script else script.replace(TIMER_DIR, "${TIMER_DIR}_$userId")
     }
 
     private fun run(label: String, script: String, args: List<String>, timeoutSeconds: Long): String {
@@ -248,14 +269,8 @@ internal class ShizukuShell(
             "if echo \"\$d\" | grep -q 'Unable to find package'; then echo \"\$p absent\"; " +
             "else o=\$(echo \"\$d\" | grep -o 'suspended=[a-z]*' | head -n 1); echo \"\$p \${o:-unknown}\"; fi; done"
 
-        /**
-         * Prints `uninstall-listed|absent` and `control-listed|absent` from what `dumpsys user` shows,
-         * or `listing-failed` when that output is not a user list, so "absent" is never guessed.
-         */
-        const val RESTRICTION_LISTING_SCRIPT = "U=\$(dumpsys user 2>/dev/null); " +
-            "if ! echo \"\$U\" | grep -q 'UserInfo{'; then echo listing-failed; else " +
-            "if echo \"\$U\" | grep -q no_uninstall_apps; then echo uninstall-listed; else echo uninstall-absent; fi; " +
-            "if echo \"\$U\" | grep -q no_control_apps; then echo control-listed; else echo control-absent; fi; fi"
+        /** The whole user list; [ownRestrictions] picks this user's part out of it. */
+        const val RESTRICTION_LISTING_SCRIPT = "dumpsys user 2>/dev/null </dev/null"
 
         /** Where the shell timer keeps its files (end, pkgs, pid, run.sh). The shell user can write here. */
         const val TIMER_DIR = "/data/local/tmp/focus_timer"
@@ -267,7 +282,7 @@ internal class ShizukuShell(
         fun shellScript(text: String): String = text.trimIndent().replace('§', '$')
 
         /**
-         * args: seconds, restriction keys (comma separated, or `-`), then package names. Prints `started`
+         * args: seconds, restriction keys (comma separated, or `-`), user id, then package names. Prints `started`
          * once the background script is alive. Each start writes a new token; an older script that is
          * still around sees it and exits without doing anything.
          */
@@ -275,7 +290,8 @@ internal class ShizukuShell(
             D=$TIMER_DIR
             S="§1"
             K="§2"
-            shift 2
+            U="§3"
+            shift 3
             mkdir -p "§D" || { echo mkdirfailed; exit 1; }
             P=§(cat "§D/pid" 2>/dev/null)
             if [ -n "§P" ] && tr '\0' ' ' 2>/dev/null < /proc/§P/cmdline | grep -q focus_timer; then kill "§P" 2>/dev/null; fi
@@ -291,6 +307,7 @@ internal class ShizukuShell(
             cat > "§D/run.sh" <<'EOF'
             D="§1"
             T="§2"
+            U="§3"
             echo §§ > "§D/pid"
             mine() { [ "§(cat "§D/token" 2>/dev/null)" = "§T" ]; }
             while :; do
@@ -307,7 +324,7 @@ internal class ShizukuShell(
               : > "§D/left"
               while read -r p; do
                 [ -n "§p" ] || continue
-                out=§(pm unsuspend --user 0 "§p" 2>&1 </dev/null)
+                out=§(pm unsuspend --user "§U" "§p" 2>&1 </dev/null)
                 now=§(dumpsys package "§p" 2>/dev/null </dev/null | grep -o 'suspended=[a-z]*' | head -n 1)
                 case "§now" in
                   suspended=false) ;;
@@ -317,7 +334,7 @@ internal class ShizukuShell(
               done < "§D/pkgs"
               FAILED=0
               for k in §(cat "§D/keys" 2>/dev/null); do
-                pm set-user-restriction --user 0 "§k" 0 >/dev/null 2>&1 </dev/null || FAILED=1
+                pm set-user-restriction --user "§U" "§k" 0 >/dev/null 2>&1 </dev/null || FAILED=1
               done
               [ -s "§D/left" ] || [ "§FAILED" = 1 ] || break
               mv "§D/left" "§D/pkgs"
@@ -326,7 +343,7 @@ internal class ShizukuShell(
             done
             mine && rm -f "§D/end" "§D/pid" "§D/pkgs" "§D/left" "§D/keys" "§D/token"
             EOF
-            setsid nohup sh "§D/run.sh" "§D" "§T" </dev/null >/dev/null 2>&1 &
+            setsid nohup sh "§D/run.sh" "§D" "§T" "§U" </dev/null >/dev/null 2>&1 &
             I=0
             R=notstarted
             while [ "§I" -lt 6 ]; do

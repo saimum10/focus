@@ -234,4 +234,28 @@ class KillEngineTest {
         assertEquals(KillState.Idle, engine.state.value)
         assertTrue(device.stopped.isEmpty())
     }
+
+    @Test
+    fun killNowReportsSuccessAfterTheRunFinished() = runBlocking {
+        add("a.user")
+        assertTrue(engine.killNow())
+        assertEquals(listOf("a.user"), device.stopped)
+        assertEquals(1, report().done)
+    }
+
+    @Test
+    fun killNowFailsWithoutShizuku() = runBlocking {
+        add("a.user")
+        device.shizuku = false
+        assertFalse(engine.killNow())
+        assertTrue(device.stopped.isEmpty())
+    }
+
+    @Test
+    fun killNowDoesNothingDuringACall() = runBlocking {
+        add("a.user")
+        device.call = true
+        assertFalse(engine.killNow())
+        assertTrue(device.stopped.isEmpty())
+    }
 }

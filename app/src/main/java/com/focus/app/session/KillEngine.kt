@@ -60,6 +60,13 @@ class KillEngine(
         killAll()
     }
 
+    override suspend fun killNow(): Boolean {
+        if (device.inCall() || !busy.tryLock()) return false
+        val result = runLocked { run() }
+        // A run in which every attempted app survived did nothing, so it is not a success.
+        return result is KillState.Done && (result.report.done > 0 || result.report.failed == 0)
+    }
+
     override fun testOwnerMethod() = exclusive { KillState.Tested(test()) }
 
     override fun dismiss() {
@@ -68,20 +75,26 @@ class KillEngine(
 
     private fun exclusive(work: suspend () -> KillState) {
         if (!busy.tryLock()) return
+        // Set before launching, so the caller sees the run at once.
         mutableState.value = KillState.Running
-        scope.launch {
-            var result: KillState = KillState.Failed
-            try {
-                result = withContext(io) { work() }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                DebugLog.add("kill", "${e.javaClass.simpleName}: ${e.message}")
-            } finally {
-                mutableState.value = result
-                busy.unlock()
-            }
+        scope.launch { runLocked(work) }
+    }
+
+    /** The caller holds [busy]; it is released here. */
+    private suspend fun runLocked(work: suspend () -> KillState): KillState {
+        mutableState.value = KillState.Running
+        var result: KillState = KillState.Failed
+        try {
+            result = withContext(io) { work() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            DebugLog.add("kill", "${e.javaClass.simpleName}: ${e.message}")
+        } finally {
+            mutableState.value = result
+            busy.unlock()
         }
+        return result
     }
 
     override suspend fun availability(): KillAvailability = withContext(io) {
