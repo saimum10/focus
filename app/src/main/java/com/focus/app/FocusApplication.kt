@@ -200,8 +200,6 @@ class FocusApplication : Application(), SessionControllerHolder, AppKillerHolder
         super.onCreate()
         // Restore a stored session (process death, restart) as soon as the process exists.
         applicationScope.launch {
-            // Covers an app update or restart on a device where fOCUS is already the owner.
-            runCatching { com.focus.app.device.clearOwnerDefaultRestrictions(this@FocusApplication) }
             // Before the session: an app a broken Kill left suspended must not look like the person's own.
             // Its own try, so a failure here never skips the session restore.
             try {
