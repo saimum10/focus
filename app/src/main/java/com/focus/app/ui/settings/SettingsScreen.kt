@@ -31,6 +31,7 @@ fun SettingsScreen(
     onOpenAudit: () -> Unit,
     onOpenRecoveryStatus: () -> Unit,
     onOpenAllowed: () -> Unit,
+    onOpenRoute: (String) -> Unit,
     protectionEnabled: Boolean,
     onToggleProtection: () -> Unit,
 ) {
@@ -82,6 +83,13 @@ fun SettingsScreen(
 
         SectionCard(stringResource(R.string.settings_whitelist)) {
             NavRow(stringResource(R.string.allowed_title), stringResource(R.string.settings_allowed_sub), onOpenAllowed)
+        }
+
+        SectionCard(stringResource(R.string.pm_title)) {
+            NavRow(stringResource(R.string.pm_profile_settings), null) { onOpenRoute("profiles") }
+            NavRow(stringResource(R.string.pm_app_management), null) { onOpenRoute("app_manager") }
+            NavRow(stringResource(R.string.oem_title), null) { onOpenRoute("oem") }
+            NavRow(stringResource(R.string.pm_caps), null) { onOpenRoute("capabilities") }
         }
 
         SectionCard(stringResource(R.string.settings_safety)) {

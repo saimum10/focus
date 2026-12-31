@@ -76,6 +76,7 @@ import com.focus.app.ui.kill.KillCard
 import com.focus.app.ui.kill.KillSettingsScreen
 import com.focus.app.ui.mode.ModeScreen
 import com.focus.app.ui.onboarding.OnboardingScreen
+import com.focus.app.ui.profiles.ProfilesScreen
 import com.focus.app.ui.recovery.AuditScreen
 import com.focus.app.ui.recovery.RecoveryScreen
 import com.focus.app.ui.recovery.RecoveryStatusScreen
@@ -300,6 +301,7 @@ fun FocusNavHost(
                     SectionCard(stringResource(R.string.device_manage)) {
                     NavRow(stringResource(R.string.manager_title), null) { navController.navigate("apps_manager") }
                     NavRow(stringResource(R.string.health_title), null) { navController.navigate("health") }
+                    NavRow(stringResource(R.string.pm_title), null) { navController.navigate("profile_manager") }
                     NavRow(stringResource(R.string.reels_title), null) { navController.navigate("reels") }
                     WebEntry(dependencies.webFilter) { navController.navigate("web") }
                     NavRow(stringResource(R.string.limit_title), null) { navController.navigate("limit") }
@@ -498,6 +500,84 @@ fun FocusNavHost(
             }
         }
 
+        composable("profiles") {
+            val state by appViewModel.sessionState.collectAsStateWithLifecycle()
+            ProfilesScreen(
+                profiles = dependencies.profiles,
+                switching = dependencies.profileSwitching,
+                shortcuts = dependencies.shortcuts,
+                sessionIdle = state.allowsNewSession,
+                onOpenGuide = { navController.navigate(FocusRoutes.GUIDE) },
+                onOpenApps = { navController.navigate("profiles/$it") },
+                onBack = back,
+                onOpenOem = { navController.navigate("oem") },
+                onOpenDetails = { navController.navigate("profile_dashboard/$it") },
+            )
+        }
+
+        composable("profile_manager") {
+            com.focus.app.ui.profiles.ProfileManagerScreen({ navController.navigate(it) }, back)
+        }
+
+        composable("app_manager") {
+            com.focus.app.ui.profiles.AppManagerScreen(dependencies.profiles, { navController.navigate("profiles/$it") }, back)
+        }
+
+        composable("shortcuts") {
+            com.focus.app.ui.profiles.AppManagerScreen(
+                dependencies.profiles,
+                { navController.navigate("profile_dashboard/$it") },
+                back,
+                R.string.pm_shortcuts,
+            )
+        }
+
+        composable("capabilities") {
+            com.focus.app.ui.profiles.CapabilitiesScreen(
+                dependencies.profiles,
+                dependencies.profileSwitching,
+                dependencies.profileApps,
+                dependencies.shortcuts,
+                { navController.navigate(FocusRoutes.GUIDE) },
+                back,
+            )
+        }
+
+        composable("oem") {
+            com.focus.app.ui.profiles.OemScreen(dependencies.oem, back)
+        }
+
+        composable("profiles/{userId}") { entry ->
+            val state by appViewModel.sessionState.collectAsStateWithLifecycle()
+            val userId = entry.arguments?.getString("userId")?.toIntOrNull()
+            if (userId != null) {
+                com.focus.app.ui.profiles.ProfileAppsScreen(
+                    userId,
+                    dependencies.profileApps,
+                    dependencies.shortcuts,
+                    state.allowsNewSession,
+                    back,
+                )
+            }
+        }
+
+        composable("profile_dashboard/{userId}") { entry ->
+            val state by appViewModel.sessionState.collectAsStateWithLifecycle()
+            val userId = entry.arguments?.getString("userId")?.toIntOrNull()
+            if (userId != null) {
+                ProfilesScreen(
+                    profiles = dependencies.profiles,
+                    switching = dependencies.profileSwitching,
+                    shortcuts = dependencies.shortcuts,
+                    sessionIdle = state.allowsNewSession,
+                    onOpenGuide = { navController.navigate(FocusRoutes.GUIDE) },
+                    onOpenApps = { navController.navigate("profiles/$it") },
+                    onBack = back,
+                    focusUserId = userId,
+                )
+            }
+        }
+
         composable(FocusRoutes.SETTINGS) {
             var protection by remember { mutableStateOf(dependencies.management.sessionProtection) }
             SettingsScreen(
@@ -512,6 +592,7 @@ fun FocusNavHost(
                 onOpenEmergency = { navController.navigate(FocusRoutes.EMERGENCY) },
                 onOpenTrusted = { navController.navigate(FocusRoutes.TRUSTED) },
                 onOpenAllowed = { navController.navigate(FocusRoutes.ALLOWED) },
+                onOpenRoute = { navController.navigate(it) },
                 onOpenAudit = { navController.navigate(FocusRoutes.AUDIT) },
                 onOpenRecoveryStatus = { navController.navigate(FocusRoutes.STATUS) },
             )
@@ -538,6 +619,7 @@ fun FocusNavHost(
             val state by appViewModel.sessionState.collectAsStateWithLifecycle()
             PermissionGuideScreen(
                 management = dependencies.management,
+                secondSpace = dependencies.secondSpace,
                 canRelinquish = state.allowsNewSession,
                 onBack = back,
             )

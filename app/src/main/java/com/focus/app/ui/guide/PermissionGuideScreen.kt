@@ -24,6 +24,7 @@ import com.focus.app.R
 import com.focus.app.domain.DeploymentLevel
 import com.focus.app.domain.DeviceManagement
 import com.focus.app.domain.ProtectionPolicy
+import com.focus.app.domain.SecondSpace
 import com.focus.app.domain.ShizukuFailure
 import com.focus.app.domain.ShizukuState
 import com.focus.app.ui.components.FocusScreen
@@ -44,11 +45,16 @@ import kotlinx.coroutines.launch
 @Composable
 fun PermissionGuideScreen(
     management: DeviceManagement,
+    secondSpace: SecondSpace,
     canRelinquish: Boolean,
     onBack: () -> Unit,
 ) {
     var caps by remember { mutableStateOf(management.capabilities()) }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { caps = management.capabilities() }
+    var space by remember { mutableStateOf(secondSpace.state()) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        caps = management.capabilities()
+        space = secondSpace.state()
+    }
     // While Shizuku is not yet usable, look again every second: it can start, or be allowed, while this screen is open.
     LaunchedEffect(caps.shizuku) {
         if (caps.shizuku != ShizukuState.Granted) {
@@ -186,10 +192,13 @@ fun PermissionGuideScreen(
                 }
             }
         }
+        SecondSpaceSection(secondSpace, space, idle = canRelinquish) { space = secondSpace.state() }
         if (owner) {
             SectionLabel(stringResource(R.string.guide_release_heading))
             Paragraphs(stringResource(R.string.guide_release_body))
-            if (canRelinquish) {
+            if (space.spaces.isNotEmpty()) {
+                NoteText(stringResource(R.string.space_blocks_release))
+            } else if (canRelinquish) {
                 ConfirmedReleaseButton {
                     scope.launch {
                         releaseFailed = !management.relinquishDeviceOwner()

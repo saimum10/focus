@@ -30,6 +30,12 @@ class FocusDependencies(
     /** Apps that are never restricted, by the person's choice. */
     val alwaysAllowed: AppSelectionRepository,
     val management: DeviceManagement,
+    val secondSpace: com.focus.app.domain.SecondSpace,
+    val profiles: com.focus.app.domain.Profiles,
+    val profileApps: com.focus.app.domain.ProfileApps,
+    val profileSwitching: com.focus.app.domain.ProfileSwitching,
+    val shortcuts: com.focus.app.domain.ProfileShortcuts,
+    val oem: com.focus.app.domain.OemIntegration,
     val lockTask: LockTaskSignal,
     val recovery: RecoveryController,
     val appearance: AppearanceRepository,

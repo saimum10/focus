@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="profile_dashboard_title">Profile dashboard</string>
+    <string name="shortcut_add">Add home screen shortcut</string>
+    <string name="shortcut_add_short">Shortcut</string>
+    <string name="shortcut_add_main">Add shortcut to main user</string>
+    <string name="shortcut_main_user">Main user</string>
+    <string name="shortcut_this_user_only">The shortcut is added to this user\'s home screen only.</string>
+    <string name="shortcut_switch">Switch to profile</string>
+    <string name="shortcut_apps">Open profile apps</string>
+    <string name="shortcut_dashboard">Profile dashboard</string>
+    <string name="shortcut_apps_label">%1$s apps</string>
+    <string name="shortcut_dashboard_label">%1$s info</string>
+    <string name="shortcut_switch_long">Switch to %1$s (user %2$d)</string>
+    <string name="shortcut_apps_long">%1$s apps (user %2$d)</string>
+    <string name="shortcut_dashboard_long">%1$s dashboard (user %2$d)</string>
+    <string name="shortcut_app_label">%1$s · %2$d</string>
+    <string name="shortcut_app_long">%1$s in user %2$d</string>
+    <string name="shortcut_app_result">%1$s: %2$s</string>
+    <string name="shortcut_requested">The launcher was asked. Confirm if it asks. If nothing appears, check that fOCUS is allowed to add home screen shortcuts.</string>
+    <string name="shortcut_already">Already on the home screen. Its label and icon were refreshed.</string>
+    <string name="shortcut_unsupported">This launcher cannot pin shortcuts.</string>
+    <string name="shortcut_unknown_profile">Android does not say which profile this is, or it has changed. Refresh the list.</string>
+    <string name="shortcut_failed">The shortcut was not added.</string>
+    <string name="shortcut_profile_gone">The profile of this shortcut is not there any more.</string>
+</resources>

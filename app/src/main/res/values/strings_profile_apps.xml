@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="profile_apps_open">Apps</string>
+    <string name="profile_apps_title">Apps of user %1$d</string>
+    <string name="profile_apps_search">Search name or package</string>
+    <string name="profile_apps_all">All</string>
+    <string name="profile_apps_user">User apps</string>
+    <string name="profile_apps_system">System apps</string>
+    <string name="profile_apps_disabled">Disabled</string>
+    <string name="profile_apps_enabled">Enabled</string>
+    <string name="profile_apps_add">Add an app</string>
+    <string name="profile_apps_installed">Show installed</string>
+    <string name="profile_apps_install">Install</string>
+    <string name="profile_apps_uninstall">Uninstall</string>
+    <string name="profile_apps_enable">Enable</string>
+    <string name="profile_apps_disable">Disable</string>
+    <string name="profile_apps_meta">User %1$d · %2$s</string>
+    <string name="profile_apps_confirm">%1$s\n%2$s\n\nTarget: user %3$d</string>
+    <string name="profile_apps_read_only">View only. fOCUS can change apps only in full users it created as Device Owner.</string>
+    <string name="profile_apps_need_owner">Needs fOCUS to be the Device Owner.</string>
+    <string name="profile_apps_not_connected">Not connected to this user. fOCUS must have created it as Device Owner. Switch into it once, open fOCUS, come back and refresh.</string>
+    <string name="profile_apps_protected">This app is protected.</string>
+    <string name="profile_apps_failed">The system refused or did not answer.</string>
+    <string name="profile_apps_session">Apps cannot be changed while a focus session is running.</string>
+    <string name="profile_apps_launch">Launch</string>
+    <string name="profile_apps_open_only">fOCUS can open these apps but cannot change them. It changes apps only in full users it created as Device Owner.</string>
+    <string name="profile_apps_launch_failed">%1$s: %2$s</string>
+    <string name="profile_apps_launch_session">Apps in another profile cannot be opened while a focus session is running.</string>
+    <string name="profile_apps_launch_limit">Today\'s phone limit is reached.</string>
+    <string name="profile_apps_launch_separate">This is a separate user. Its apps open only after you switch to it.</string>
+    <string name="profile_apps_launch_paused">The profile is paused. Turn it on, then try again.</string>
+    <string name="profile_apps_launch_stopped">The profile is not running. Start it, then refresh.</string>
+    <string name="profile_apps_launch_locked">The profile is locked. Unlock it, then try again.</string>
+    <string name="profile_apps_launch_missing">Not installed in this profile. Refresh the list.</string>
+    <string name="profile_apps_launch_disabled">The app is disabled in this profile.</string>
+    <string name="profile_apps_launch_no_activity">No screen to open was found. Refresh the list.</string>
+    <string name="profile_apps_launch_not_allowed">The system does not allow fOCUS to open it.</string>
+</resources>

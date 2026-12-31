@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="profile_switch">Switch</string>
+    <string name="profile_switch_main">Switch to main user</string>
+    <string name="profile_switch_clone_note">A clone profile has no screen of its own. Switch starts it if needed and opens its apps.</string>
+    <string name="profile_switch_work_note">A work profile has no screen of its own. Switch turns it on if allowed and opens its apps.</string>
+    <string name="profile_switch_done">Switched.</string>
+    <string name="profile_switch_requested">The system accepted the request, but the switch could not be confirmed.</string>
+    <string name="profile_switch_session">Switching is not available while a focus session is running.</string>
+    <string name="profile_switch_gone">This profile is not there any more. Refresh the list.</string>
+    <string name="profile_switch_unknown">Cannot switch: the type of this profile is not known. Shizuku, if allowed, can read it.</string>
+    <string name="profile_switch_separate">This profile belongs to another user. Switch to that user first.</string>
+    <string name="profile_switch_toggle">The work profile is paused and Android does not let fOCUS turn it on. Use the work profile switch in Quick Settings, then try again.</string>
+    <string name="profile_switch_not_started">The profile did not start.</string>
+</resources>

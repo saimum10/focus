@@ -1,10 +1,15 @@
 package com.focus.app.ui
 
 import android.app.ActivityManager
+import android.content.Context
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -12,7 +17,33 @@ import com.focus.app.FocusApplication
 import kotlinx.coroutines.launch
 import java.io.IOException
 
+private const val EXTRA_PROFILE = "com.focus.app.open.PROFILE"
+private const val EXTRA_DASHBOARD = "com.focus.app.open.DASHBOARD"
+
+/** A profile screen a home screen shortcut asked for. Only ever leads to a screen, never to an action. */
+data class ProfileRoute(val userId: Int, val dashboard: Boolean)
+
+internal fun profileRouteIntent(context: Context, route: ProfileRoute): Intent =
+    Intent(context, MainActivity::class.java)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        .putExtra(EXTRA_PROFILE, route.userId)
+        .putExtra(EXTRA_DASHBOARD, route.dashboard)
+
+private fun Intent.profileRoute(): ProfileRoute? {
+    // Reopened from Recents: the old request is not repeated.
+    if (flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return null
+    val userId = getIntExtra(EXTRA_PROFILE, -1)
+    return if (userId < 0) null else ProfileRoute(userId, getBooleanExtra(EXTRA_DASHBOARD, false))
+}
+
 class MainActivity : ComponentActivity() {
+    private var route by mutableStateOf<ProfileRoute?>(null)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        intent.profileRoute()?.let { route = it }
+    }
+
     override fun onStop() {
         super.onStop()
         com.focus.app.device.FocusWidget.update(this)
@@ -21,6 +52,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (savedInstanceState == null) route = intent.profileRoute()
         val app = application as FocusApplication
         val dependencies = app.dependencies
         // Lock Task can only be started from a visible activity, so it is followed only while
@@ -41,7 +73,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         setContent {
-            FocusApp(dependencies = dependencies)
+            FocusApp(dependencies = dependencies, openProfile = route, onProfileOpened = { route = null })
         }
     }
 

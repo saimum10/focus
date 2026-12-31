@@ -28,6 +28,7 @@ import com.focus.app.domain.RecoveryController
 import com.focus.app.domain.SessionController
 import com.focus.app.domain.SessionControllerHolder
 import com.focus.app.domain.SessionState
+import com.focus.app.domain.allowsNewSession
 import com.focus.app.recovery.Pbkdf2PinHasher
 import com.focus.app.recovery.RecoveryService
 import com.focus.app.session.CompositeWakeScheduler
@@ -164,6 +165,34 @@ class FocusApplication : Application(), SessionControllerHolder, AppKillerHolder
         )
     }
 
+    private val secondSpace by lazy { com.focus.app.device.AndroidSecondSpace(this) }
+
+    private val profileShortcuts by lazy {
+        com.focus.app.session.ProfileShortcutService(
+            com.focus.app.device.AndroidShortcuts(this, com.focus.app.ui.profiles.ProfileShortcutActivity::class.java),
+        )
+    }
+
+    private val oem by lazy { com.focus.app.device.OplusMultiAppCompat(this, deviceControl.gateway) }
+
+    private val profiles by lazy {
+        com.focus.app.session.ProfileManager(
+            platform = com.focus.app.device.AndroidProfiles(this, deviceControl.gateway, secondSpace, oem),
+            store = com.focus.app.data.DataStoreCreatedProfiles(this),
+            sessionIdle = { sessionController.state.value.allowsNewSession },
+            onRemoved = { profileShortcuts.disableFor(it) },
+        )
+    }
+
+    private val profileSwitcher by lazy {
+        com.focus.app.session.ProfileSwitcher(
+            profiles = profiles,
+            platform = com.focus.app.device.AndroidSwitch(this, deviceControl.gateway, secondSpace),
+            sessionIdle = { sessionController.state.value.allowsNewSession },
+            limitReached = { dailyLimit.tick().blocked },
+        )
+    }
+
     val dependencies: FocusDependencies by lazy {
         FocusDependencies(
             onboarding = DataStoreOnboardingRepository(this),
@@ -174,6 +203,17 @@ class FocusApplication : Application(), SessionControllerHolder, AppKillerHolder
             appSelection = DataStoreAppSelectionRepository(this),
             alwaysAllowed = alwaysAllowed,
             management = restrictions,
+            secondSpace = secondSpace,
+            profiles = profiles,
+            profileApps = com.focus.app.device.AndroidProfileApps(
+                this,
+                sessionIdle = { sessionController.state.value.allowsNewSession },
+                limitReached = { dailyLimit.tick().blocked },
+                oem = oem,
+            ),
+            oem = oem,
+            profileSwitching = profileSwitcher,
+            shortcuts = profileShortcuts,
             lockTask = lockTaskSignal,
             recovery = recoveryController,
             appearance = DataStoreAppearanceRepository(this),
@@ -198,6 +238,7 @@ class FocusApplication : Application(), SessionControllerHolder, AppKillerHolder
 
     override fun onCreate() {
         super.onCreate()
+        com.focus.app.device.ProfileAgentService.affiliate(this)
         // Restore a stored session (process death, restart) as soon as the process exists.
         applicationScope.launch {
             // Before the session: an app a broken Kill left suspended must not look like the person's own.
@@ -230,6 +271,15 @@ class FocusApplication : Application(), SessionControllerHolder, AppKillerHolder
         }
         applicationScope.launch {
             sessionController.state.collect { com.focus.app.device.FocusWidget.update(this@FocusApplication) }
+        }
+        // No user switching while a session runs. Followed from the stored state, so a restart keeps
+        // the lock and an ended session lifts it. State not read yet, or unreadable, changes nothing.
+        applicationScope.launch {
+            sessionController.state.collect { state ->
+                if (state != SessionState.Restoring && !sessionController.recovery.value.stateUnreadable) {
+                    secondSpace.lockSwitching(!state.allowsNewSession)
+                }
+            }
         }
         // Separate from the session restore: the DNS check needs the network and must not delay it.
         applicationScope.launch {

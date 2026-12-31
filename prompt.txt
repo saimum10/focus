@@ -1,137 +1,1117 @@
-PROJECT: fOCUS (com.focus.app) — UI REDESIGN + DEVICE CONTROL FEATURES
-Kotlin · Jetpack Compose (Material 3) · MVVM · Device Owner First
+# fOCUS — Advanced Multi-User & Profile Management System
+## Complete Development Specification (Phase 1–8)
 
-============================================================
-MASTER INSTRUCTION — প্রতিটা Phase শুরুর আগে পড়বে
-============================================================
+তুমি একজন Senior Android System Engineer, Android Framework Developer এবং Device Management Architect হিসেবে কাজ করবে।
 
-- আগে থেকে থাকা জিনিস reuse করবে (SessionEngine, RestrictionCoordinator, journal, "Always allowed", schedule, recovery, audit, stats)। Duplicate বানাবে না।
-- Layer rule বজায় থাকবে: domain Android-independent; ui সরাসরি data/device import করবে না।
-- Room change হলে migration লিখবে, destructive migration নয়।
-- একবারে একটা Phase। শেষে: changed files, test/build result, কী device-এ verify হয়নি — report দিয়ে থামবে।
-- নতুন যা বানাবে শুধু তার testable অংশ test করবে। না চালিয়ে "passed" বলবে না।
-- কোনো API কাজ না করলে fake success দেখাবে না; UI-তে "Unsupported/Failed" দেখাবে।
-- কখনো block/kill/hide করবে না: fOCUS, dialer/telecom, emergency, clock/alarm, launcher, keyboard, SystemUI, Settings, accessibility service, Shizuku (ProtectionPolicy ব্যবহার করবে)।
-- প্রতিটা নতুন restriction-এর জন্য বাধ্যতামূলক: (১) disable করার পথ, (২) journal-এ ownership record, (৩) reboot-এর পর reconcile, (৪) আগে থেকে থাকা user setting overwrite না করা।
-- INTERNET permission যোগ করবে না।
+আমার existing Android application **fOCUS**-কে একটি Advanced Multi-User & Profile Management Application হিসেবে upgrade করতে হবে।
 
-DECISIONS (default)
-- একটাই global whitelist (বর্তমান "Always allowed" বাড়িয়ে); Kill, Focus, Usage limit সবাই এটা ব্যবহার করবে।
-- App update-এ data ও ownership অক্ষত রাখতে হবে।
-- Kill ও system app uninstall-এ দুই backend-ই থাকবে: Device Owner ও Shizuku। Settings-এ method: Auto (Shizuku চালু থাকলে Shizuku, না হলে Device Owner) / Shizuku / Device Owner। Default Auto। ফলাফলে কোন method চলল দেখাবে। আগের "silent fallback নয়" rule শুধু এই দুই feature-এ এভাবে শিথিল; session enforcement-এর backend আগের মতোই।
+তোমাকে দেওয়া হবে:
 
-STRICT MODE CONTRACT
-- চালুর আগে confirm dialog: কত সময়, কবে শেষ, কী block হবে, recovery setup আছে কি না।
-- শেষ না হওয়া পর্যন্ত off, সময় কমানো বা target সরানো যাবে না। কড়া করা (সময় বাড়ানো, app যোগ) যাবে।
-- একমাত্র early exit: existing emergency/trusted recovery (audit log-এ লিখবে)। Emergency call সবসময় চলবে।
-- চলাকালীন fOCUS-এর uninstall/force stop/clear data আটকাবে (existing session protection) এবং DISALLOW_CONFIG_DATE_TIME দেবে; dialog-এ জানাবে। আগে থেকে থাকা restriction সরাবে না।
-- Reboot ও update-এর পর বহাল থাকবে; শেষে নিজে থেকে সব release হবে।
-- Sideload app; তাই দরকার হলে QUERY_ALL_PACKAGES যোগ করা যাবে (CI verify script, README ও test সেই অনুযায়ী update করবে)।
-- "Profile status" = বর্তমানে কোন mode/blocker চালু আছে।
+1. fOCUS-এর সম্পূর্ণ existing source code।
+2. `OplusLauncher-src.zip` — Realme/Oplus Launcher-এর decompiled Java source code।
+3. এই specification।
 
-============================================================
-PHASE 0 — BASELINE (নতুন feature নয়)
-============================================================
-- সবার আগে: ফোনে install থাকা APK-র signing certificate আর নতুন build-এর certificate মিলিয়ে দেখার command দেবে (apksigner verify --print-certs)। না মিললে update install হবে না; থেমে user-কে জানাবে। নিজে থেকে Device Owner সরাবে না।
+**গুরুত্বপূর্ণ:** fOCUS-এর existing functionality, UI, architecture এবং features অকারণে পরিবর্তন বা নষ্ট করবে না। আগে সম্পূর্ণ project analyse করবে, তারপর phase অনুযায়ী implementation করবে।
 
-- Device checklist দেবে: Device Owner detect, suspend/unsuspend, session expiry, reboot, app update, emergency call।
-============================================================
-PHASE 1 — UI FOUNDATION
-============================================================
-1. Bottom navigation: Home | Focus | Device | Settings। প্রতিটা tab-এর আলাদা back stack ও state restore।
-   - Focus: বর্তমান সব focus option/mode/session flow এখানে।
-   - Settings: বর্তমান সব setting, গ্রুপ করা: Appearance, Whitelist, Safety & Recovery, Setup, About।
-2. পুরোনো "text only, no icons" rule বাদ: vector icon, card, পরিষ্কার hierarchy।
-3. Theme: Light/Dark/System, accent color (৬টা), Compact/Comfortable layout; DataStore-এ save।
-4. Text cleanup: প্রতিটা setting-এ title + সর্বোচ্চ এক লাইন subtitle। বড় ব্যাখ্যা "Learn more" bottom sheet-এ। ঝুঁকিপূর্ণ option ON করার সময় ছোট confirm dialog (কী হবে, কীভাবে off হবে)। Warning মুছে ফেলবে না, শুধু সরাবে। সব text strings.xml-এ।
-5. Smooth screen transition (২০০–৩০০ms fade/slide), predictive back, system "remove animations" মানবে; loading skeleton।
-6. Performance: LazyColumn stable keys; unnecessary recomposition কমাবে; DB/PackageManager IO dispatcher-এ; search debounce ৩০০ms; app list cache, শুধু package change-এ refresh; icon cache memory-bounded ও package version দিয়ে invalidate; StateFlow + collectAsStateWithLifecycle; duplicate background task ঠেকাতে unique WorkManager work ও Mutex।
-Acceptance: ৪ tab কাজ করে, rotation/process death-এ state থাকে, theme সাথে সাথে বদলায়।
+---
 
-============================================================
-PHASE 2 — WHITELIST + HOME DASHBOARD
-============================================================
-- Settings > Whitelist: search, multi-select, protected app locked হিসেবে দেখাবে। Session চলাকালীন whitelist-এ যোগ করা Strict mode-এ বন্ধ।
-- Home: running session (কোন mode, মোট সময়, বাকি সময়, শেষ হবে কখন), animated countdown, Device Owner status, Quick Controls (Kill all, Start focus, Reels block), আজকের screen time (permission থাকলে)।
-- Countdown SessionEngine-এর time থেকেই আসবে; আলাদা timer state বানাবে না।
-Acceptance: Home-এর প্রতিটা status আসল state থেকে আসে।
+# 1. Project Goal
 
-============================================================
-PHASE 3 — DEVICE TAB: ONE TAP KILL
-============================================================
-- বড় "Kill all" button; ফলাফল: কয়টা বন্ধ হলো, কয়টা skip/fail।
-- Home screen pinned shortcut (ShortcutManager.requestPinShortcut) ও Quick Settings tile — button-এর সাথে একই use case।
-- Shizuku method: `am force-stop <pkg>`। Android 14+ এ killBackgroundProcesses() অন্য app-এ কাজ করে না, তাই ওটা ব্যবহার করবে না। setApplicationHidden hide/unhide hack করবে না (launcher icon হারাতে পারে)।
-- Device Owner method: suspend→unsuspend আসলে process মারে কি না এই ফোনে যাচাই করবে। মারলে ব্যবহার করবে, unsuspend read-back করবে, আগে থেকে suspended app ছোঁবে না। না মারলে "এই ফোনে Shizuku দরকার" দেখাবে।
-- কোনো app পরে নিজে আবার চালু হতে পারে; UI-তে "সব app স্থায়ীভাবে বন্ধ" দাবি করবে না।
-- Kill settings: whitelist link, system app include (default OFF), confirm before kill, screen off-এ auto kill (default OFF)।
-- Learn more: force-stop করা app-এর notification/alarm আবার app না খোলা পর্যন্ত বন্ধ থাকতে পারে।
-Acceptance: whitelist ও protected app কখনো kill হয় না।
+fOCUS হবে Main Profile থেকে পরিচালিত একটি Centralized Android User & Profile Manager।
 
-============================================================
-PHASE 4 — APP MANAGER + DEVICE HEALTH
-============================================================
-App Manager (Device tab):
-- User/System filter, search, size।
-- User app uninstall: Device Owner PackageInstaller।
-- System app, দুই method: (১) Shizuku: `pm uninstall --user 0` (restore: `cmd package install-existing`); (২) Device Owner: setApplicationHidden, UI-তে "Disable" লিখবে, "Uninstall" নয়। প্রতিটা app কোন method-এ সরানো হয়েছে save করবে, restore সেই method-এই।
-- Critical package blocklist; confirm dialog; "Removed apps" list থেকে restore; সব action audit log-এ।
-Device Health:
-- Storage, RAM, battery (%, temperature,health,charging), Android version, security patch, Device Owner/Shizuku status।
-- Live update শুধু screen visible থাকলে (১–২ সেকেন্ড বা broadcast)।
-Acceptance: প্রতিটা removed/disabled app restore করা যায়।
+মূল লক্ষ্য:
 
-============================================================
-PHASE 5 — STOP DOOM SCROLLING
-============================================================
-- AccessibilityService; চালু করার আগে কী পড়ে ও কী পড়ে না তা দেখিয়ে consent নেবে। Android 13+ sideload-এ "Allow restricted settings" guide দেবে। Device Owner নিজে এটা enable করতে পারে না।
-- Target: YouTube Shorts, Instagram Reels, Facebook Reels, X-এর full-screen video feed, TikTok (পুরো app); Chrome-এ /shorts, /reel, tiktok.com URL।
-- প্রতিটা platform-এর আলাদা toggle। Shorts/Reels screen ধরা পড়লে Back; ১ মিনিটে ৩ বার চেষ্টা করলে Home। বাকি app (chat, normal video) চলবে।
-- ON করতে হলে duration বাছতে হবে (30m/1h/4h/today/custom, সর্বোচ্চ ৩০ দিন); সবসময় Strict।
-- Strict চলাকালীন Accessibility service বন্ধ করা হলে (Device Owner এটা আটকাতে পারে না) target app গুলো ও browser suspend থাকবে যতক্ষণ service আবার চালু না হয় বা সময় শেষ না হয়। Confirm dialog-এ আগেই জানাবে।
-- Detector rules এক জায়গায় রাখবে (app update-এ view ID বদলায়); না চিনলে block করবে না, status-এ জানাবে।
-- Screen content save/log করবে না। Service off হয়ে গেলে Home-এ warning।
-Acceptance: প্রতিটা platform device-এ আলাদা করে PASS/FAIL লেখা।
+- Main Profile থেকে নতুন User/Profile তৈরি করা।
+- প্রতিটি Profile-এর অ্যাপ আলাদাভাবে পরিচালনা করা।
+- অন্য Profile-এ থাকা অ্যাপ Main Profile-এর fOCUS থেকে দেখা।
+- অন্য Profile-এ অ্যাপ install/uninstall করা।
+- অন্য Profile-এর অ্যাপ Main Profile থেকেই চালু করা।
+- Profile switch করা।
+- প্রতিটি Profile-এর জন্য আলাদা Switch Button রাখা।
+- Profile-specific Home Screen Shortcut তৈরি করা।
+- Profile-এর অ্যাপ, ডেটা ও সেটিংস আলাদা রাখা।
 
-============================================================
-PHASE 6 — DAILY PHONE USAGE LIMIT
-============================================================
-- Usage Access permission guide; UsageStatsManager দিয়ে আজকের foreground time (whitelist, call, alarm ,keyboard  বাদ)।
-- সপ্তাহের দিন অনুযায়ী limit; ১৫ ও ৫ মিনিট আগে notification।
-- সবসময় Strict: limit কমালে সাথে সাথে কার্যকর; বাড়ালে বা off করলে পরের দিন থেকে।
-- Usage Access সরিয়ে নিলে Home-এ warning দিয়ে আবার না দেওয়া পর্যন্ত whitelist বাদে সব block (রাত ১২টা পর্যন্ত); enable করার সময় জানাবে।
-- Limit শেষ হলে existing suspension engine দিয়ে whitelist/protected বাদে সব block, রাত ১২টায় release।
-- Reboot, app update, time/timezone change-এ reconcile। ঘড়ি বদলে bypass ঠেকাতে monotonic time এবং DISALLOW_CONFIG_DATE_TIME।
-- Focus session-এর সাথে overlap হলে এক block-এর শেষ অন্যটার block তুলে ফেলবে না (ownership per source)।
-Acceptance: reboot করেও limit বহাল থাকে; call, keyboard ও alarm [aro ja ja lage segula] চলে।
+## 2. Device & Environment
 
-============================================================
-PHASE 7 — 18+ / WEBSITE BLOCKING
-============================================================
-- Device Owner: setGlobalPrivateDnsModeSpecifiedHost() (Android 10+, background thread, return code check)। Preset: family.cloudflare-dns.com, family.adguard-dns.com, adult-filter-dns.cleanbrowsing.org, custom।
-- Optional lock: DISALLOW_CONFIG_PRIVATE_DNS।
-- Chrome managed config (setApplicationRestrictions): URLBlocklist (user-এর নিজের site list), Incognito disabled, built-in DoH off। Schema app থেকে যাচাই করবে।
-- Optional: অন্য browser suspend; VPN config lock (default OFF)।
-- আগের DNS setting save করে off করলে restore। Public Wi-Fi login-এ সমস্যা হলে সাময়িক off করার পথ (Strict চলাকালীন emergency/trusted recovery দিয়ে)।
-- UI-তে লিখবে: কোনো filter ১০০% নয়।
-Acceptance: test domain block হয়; off করলে আগের অবস্থা ফেরে।
+Target device:
 
-============================================================
-PHASE 8 — SCHEDULE CALENDAR + AUTO TASKS
-============================================================
-- Calendar: সব scheduled routine week/day view-এ; add/edit/delete; overlap warning।
-- Auto task: Trigger (time/day, charger connect, screen off, boot) → Action (start focus, kill all, reels block on/off, DND)।
-- শুধু predefined action; arbitrary shell command নয়। Task enable/disable, last run, result; duplicate/loop ঠেকাবে।
-- Exact time দরকার হলে exact alarm permission check; না থাকলে "দেরি হতে পারে" দেখাবে।
-Acceptance: একই task একবারের বেশি fire করে না।
+- Device: Realme RMX3710
+- Android: Android 14
+- Build: RMX3710_14.0.0.1000(EX01)
+- OEM: Realme / Oplus
+- Launcher: `com.android.launcher/.Launcher`
 
-============================================================
-PHASE 9 — WIDGET, RELIABILITY, RELEASE
-============================================================
-- Home widget: active mode/blocker, বাকি সময়, Kill button।
-- Reboot/update test: suspended app, hidden app, DNS, restriction, limit, schedule সব reconcile। First unlock-এর আগে app চলে না — ধরে নিয়ে design।
-- Device Owner হারালে: "Enforcement lost" দেখাবে, stale state পরিষ্কার করবে, যা manually ঠিক করতে হবে তার list দেবে।
-- "Remove Device Owner safely": সব unsuspend/unhide, DNS ও restriction restore, verify, তারপর clearDeviceOwnerApp()। Strict session চলাকালীন বন্ধ।
-- সব release একই keystore-এ sign; versionCode বাড়াবে।
-- Final: lint, test, release build, device checklist।
-Acceptance: reboot-এর পর কোনো app/setting আটকে থাকে না যা UI থেকে ঠিক করা যায় না।
+User 999-এর observed properties:
+
+- Type: `android.os.usertype.profile.CLONE`
+- Parent ID: 0
+- `mStartWithParent=true`
+- `mShowInLauncher=0`
+- `mShowInSettings=0`
+- `mDeleteAppWithParent=true`
+
+---
+
+# 3. Oplus Launcher Source Code Analysis
+
+`OplusLauncher-src.zip`-এর source code ইতোমধ্যে বিশ্লেষণ করা হয়েছে। Implementation-এর সময় নিচের original classes এবং patterns অনুসরণ করবে।
+
+## 3.1 MultiAppManager.java
+
+Source:
+
+`com/android/common/multiapp/MultiAppManager.java`
+
+Important code:
+
+```java
+public static final int MULTI_USER_ID = 999;
+
+public static final UserHandle MULTI_USER_HANDLE =
+    new UserHandle(999);
+
+public static final UserHandle DEFAULT_USER_HANDLE =
+    new UserHandle(0);
+```
+
+Oplus API:
+
+```java
+import com.oplus.multiapp.OplusMultiAppManager;
+```
+
+Available methods:
+
+```java
+public List<String> getMultiAppList(int userId) {
+    return OplusMultiAppManager.getInstance()
+        .getMultiAppList(userId);
+}
+
+public String getMultiAppAlias(String packageName) {
+    return OplusMultiAppManager.getInstance()
+        .getMultiAppAlias(packageName);
+}
+
+public boolean isMultiAppSupport() {
+    return OplusMultiAppManager.getInstance()
+        .isMultiAppSupport();
+}
+
+public boolean isMultiAppUserHandle(UserHandle userHandle) {
+    return OplusMultiAppManager.getInstance()
+        .isMultiAppUserHandle(userHandle);
+}
+```
+
+Important observations:
+
+- `getMultiAppList(0)` ব্যবহার করে Clone App list সংগ্রহ করা হয়।
+- `getAddedMultiApp()` হচ্ছে locally maintained cached list।
+- এই দুইটি method একই জিনিস নয়।
+- Oplus Launcher Clone App add/remove broadcast ব্যবহার করে।
+
+Broadcast actions:
+
+```java
+oplus.intent.action.MULTI_APP_PACKAGE_ADDED
+oplus.intent.action.MULTI_APP_PACKAGE_REMOVED
+```
+
+Callback interface:
+
+```java
+public interface MultiAppCallbacks {
+    void onMultiPackageAdded(String packageName);
+    void onMultiPackageRemoved(String packageName);
+}
+```
+
+fOCUS-এ একই ধরনের event-driven update architecture তৈরি করবে।
+
+তবে Oplus API-এর implementation `OplusLauncher-src.zip`-এ পাওয়া যায়নি। তাই অনুমান করে API call করবে না। প্রয়োজন হলে device-এর framework এবং `com.oplus.multiapp` package বিশ্লেষণ করবে।
+
+## 3.2 OplusLauncherAppsCompat.java
+
+Source:
+
+`com/android/launcher/OplusLauncherAppsCompat.java`
+
+এই class Clone Profile থেকে App Discovery পরিচালনা করে।
+
+Clone UserHandle:
+
+```java
+UserHandle cloneUser =
+    new UserHandle(999);
+```
+
+Clone app discovery-এর মূল ধারণা:
+
+1. MultiApp support check।
+2. Current user System User কি না check।
+3. Oplus MultiApp list সংগ্রহ।
+4. Clone-enabled package যাচাই।
+5. `LauncherApps.getActivityList()` দিয়ে Activity সংগ্রহ।
+6. Package-specific Activity list তৈরি।
+
+বিশেষ গুরুত্বপূর্ণ বিষয়:
+
+`getActivityList(null, cloneUser)`-
+
+Oplus Launcher অনেক ক্ষেত্রে OEM MultiApp list থেকে প্রতিটি package আলাদাভাবে query করে।
+
+## 3.3 FamilySpaceUtil.java
+
+Source:
+
+`com/android/launcher/familyspace/FamilySpaceUtil.java`
+
+Clone app enabled check:
+
+```java
+LauncherApps launcherApps =
+    context.getSystemService(LauncherApps.class);
+
+boolean enabled =
+    launcherApps.isPackageEnabled(
+        packageName,
+        cloneUser
+    );
+```
+
+শুধু package installed থাকলেই হবে না। Enabled status-ও যাচাই করতে হবে।
+
+## 3.4 PackageCacheUtils.java
+
+Source:
+
+`com/oplus/util/PackageCacheUtils.java`
+
+Relevant APIs:
+
+```java
+PackageManager.getApplicationInfoAsUser(
+    packageName,
+    0,
+    userHandle
+);
+```
+
+```java
+LauncherApps.getActivityList(
+    packageName,
+    userHandle
+);
+```
+
+```java
+PackageManager.getUserBadgedLabel(
+    label,
+    userHandle
+);
+```
+
+প্রতিটি User-এর জন্য আলাদা package/activity cache তৈরি করবে।
+
+Cache key:
+
+```text
+packageName + userId + componentName
+```
+
+একই package User 0 এবং User 999-এ থাকলে দুটি পৃথক App Entry হিসেবে দেখাতে হবে।
+
+## 3.5 AppLauncher.java
+
+Source:
+
+`com/android/launcher3/views/AppLauncher.java`
+
+Oplus Launcher-এর profile-aware launch pattern:
+
+```java
+UserHandle userHandle =
+    itemInfo == null ? null : itemInfo.user;
+
+if (userHandle == null ||
+    userHandle.equals(Process.myUserHandle())) {
+
+    context.startActivity(intent, bundle);
+
+} else {
+
+    ((LauncherApps) context.getSystemService(
+        LauncherApps.class
+    )).startMainActivity(
+        intent.getComponent(),
+        userHandle,
+        intent.getSourceBounds(),
+        bundle
+    );
+}
+```
+
+এটি fOCUS-এর Cross-Profile App Launch implementation-এর reference হবে।
+
+তবে সাধারণ APK থেকে এই API call করার অনুমতি আছে কি না যাচাই করবে। `SecurityException` হলে কোনো bypass চেষ্টা করবে না।
+
+## 3.6 AppInfo.java
+
+Source:
+
+`com/android/launcher3/model/data/AppInfo.java`
+
+Original launcher profile-aware model:
+
+```java
+this.componentName =
+    launcherActivityInfo.getComponentName();
+
+this.user = userHandle;
+
+this.intent =
+    makeLaunchIntent(launcherActivityInfo);
+```
+
+fOCUS-এও প্রতিটি App Entry-তে অন্তত নিচের তথ্য রাখতে হবে:
+
+```java
+class ProfileAppInfo {
+
+    String packageName;
+
+    String appName;
+
+    String className;
+
+    int userId;
+
+    Drawable appIcon;
+
+    boolean isInstalled;
+
+    boolean isEnabled;
+
+    boolean isCloneApp;
+
+    UserHandle userHandle;
+}
+```
+
+App identity:
+
+```text
+packageName + userId + componentName
+```
+
+## 3.7 OplusLauncherActivityCachingLogic.java
+
+Clone app-এর Alias এবং icon loading-এর জন্য এই class অনুসরণ করবে।
+
+Source:
+
+`com/android/launcher3/icons/OplusLauncherActivityCachingLogic.java`
+
+Clone app-এর label প্রয়োজনে:
+
+```java
+MultiAppManager.getInstance()
+    .getMultiAppAlias(packageName);
+```
+
+ব্যবহার করে সংগ্রহ করা হয়।
+
+## 3.8 UserCache.java
+
+Source:
+
+`com/android/launcher3/pm/UserCache.java`
+
+Oplus Launcher User 999-কে internal profile cache-এ যুক্ত করে নির্দিষ্ট system-user এবং feature-support condition পূরণ হলে।
+
+এটি fOCUS-এর User/Profile cache architecture তৈরির reference হবে।
+
+## 3.9 OplusLauncherModel.java
+
+Source:
+
+`com/android/launcher3/OplusLauncherModel.java`
+
+Clone Profile unlock হওয়ার পর Launcher Model refresh করে।
+
+fOCUS-এও Profile locked/unlocked state অনুযায়ী app refresh এবং loading state রাখতে হবে।
+
+---
+
+# 4. Core Architecture
+
+প্রথমে modular architecture তৈরি করবে।
+
+প্রস্তাবিত modules:
+
+```text
+com.focus.app
+│
+├── profile/
+│   ├── ProfileManager.java
+│   ├── ProfileRepository.java
+│   ├── ProfileInfo.java
+│   ├── ProfileType.java
+│   ├── ProfileState.java
+│   ├── ProfileCreator.java
+│   ├── ProfileRemover.java
+│   └── ProfileSwitcher.java
+│
+├── apps/
+│   ├── ProfileAppManager.java
+│   ├── ProfileAppRepository.java
+│   ├── ProfileAppInfo.java
+│   ├── ProfileAppInstaller.java
+│   ├── ProfileAppUninstaller.java
+│   ├── ProfileAppLauncher.java
+│   └── ProfileAppCache.java
+│
+├── shortcuts/
+│   ├── ProfileShortcutManager.java
+│   ├── ProfileShortcutInfo.java
+│   └── ShortcutInstaller.java
+│
+├── oplus/
+│   ├── OplusMultiAppCompat.java
+│   ├── OplusProfileCompat.java
+│   └── OplusFeatureDetector.java
+│
+├── permissions/
+│   ├── DeviceOwnerManager.java
+│   ├── CrossUserCapabilityChecker.java
+│   ├── PermissionInspector.java
+│   └── ManagementCapability.java
+│
+├── monitoring/
+│   ├── ProfileEventReceiver.java
+│   ├── ProfileStateMonitor.java
+│   └── PackageEventMonitor.java
+│
+└── ui/
+    ├── profiles/
+    ├── profile_apps/
+    └── profile_settings/
+```
+
+একটি central `ProfileManager` সব Profile operation coordinate করবে।
+
+সব জায়গায় hardcoded User ID ব্যবহার করবে না।
+
+---
+
+# PHASE 1 — Existing Project Audit & Android Capability Detection
+
+প্রথমে fOCUS-এর সম্পূর্ণ source code analyse করবে।
+
+Tasks:
+
+1. Existing architecture বুঝবে।
+2. Existing Device Owner implementation পরীক্ষা করবে।
+3. Existing permissions পরীক্ষা করবে।
+4. App Block এবং Phone Management functionality পরীক্ষা করবে।
+5. Android API compatibility পরীক্ষা করবে।
+6. Realme/Oplus-specific API support পরীক্ষা করবে।
+7. Cross-user API access পরীক্ষা করবে।
+8. Existing UI এবং navigation structure বুঝবে।
+
+নিচের capability আলাদাভাবে পরীক্ষা করতে হবে:
+
+```text
+CanCreateFullUser
+CanCreateManagedProfile
+CanCreateCloneProfile
+CanRemoveUser
+CanListUsers
+CanQueryCrossUserPackages
+CanReadCrossUserAppInfo
+CanLaunchCrossUserApp
+CanInstallAppForOtherUser
+CanUninstallAppForOtherUser
+CanSwitchUser
+CanCreateCrossProfileShortcut
+```
+
+প্রতিটি capability-এর result:
+
+```java
+enum CapabilityStatus {
+    AVAILABLE,
+    REQUIRES_DEVICE_OWNER,
+    REQUIRES_PRIVILEGED_PERMISSION,
+    REQUIRES_OEM_API,
+    UNSUPPORTED,
+    UNKNOWN
+}
+```
+
+প্রতিটি operation-এর জন্য actual permission এবং API requirements document করবে।
+
+**Important:**
+
+- Device Owner এবং System App একই privilege নয়।
+- `INTERACT_ACROSS_USERS` এবং `INTERACT_ACROSS_USERS_FULL` সাধারণ manifest declaration দিয়ে পাওয়া যায় না।
+- Device Owner হলেই সব cross-user operation অনুমোদিত হয় না।
+- `QUERY_ALL_PACKAGES` cross-user access-এর বিকল্প নয়।
+- Shell-এর ADB permission এবং সাধারণ APK-এর permission এক নয়।
+
+কোনো hidden API bypass, signature spoofing, root exploit বা privilege escalation ব্যবহার করবে না।
+
+Deliverable:
+
+`docs/ANDROID_CAPABILITY_MATRIX.md`
+
+---
+
+# PHASE 2 — User & Profile Creation / Management
+
+fOCUS থেকে নতুন Profile তৈরি করা যাবে।
+
+## 2.1 Profile Types
+
+কমপক্ষে নিচের profile types support করার architecture তৈরি করবে:
+
+1. Full Secondary User
+2. Managed Profile
+3. OEM Clone Profile (যেখানে supported)
+
+প্রতিটি Profile-এর metadata:
+
+```java
+class ProfileInfo {
+
+    int userId;
+
+    String profileName;
+
+    ProfileType profileType;
+
+    ProfileState state;
+
+    boolean isCurrent;
+
+    boolean isUnlocked;
+
+    boolean isManagedByFocus;
+
+    Drawable profileIcon;
+}
+```
+
+## 2.2 Create Profile
+
+UI:
+
+- Create New Profile
+- Profile Name
+- Profile Type
+- Create Button
+
+Profile creation-এর জন্য official Android DevicePolicyManager/UserManager APIs এবং অনুমোদিত OEM APIs পরীক্ষা করবে।
+
+যেমন:
+
+```java
+DevicePolicyManager dpm =
+    context.getSystemService(
+        DevicePolicyManager.class
+    );
+```
+
+প্রয়োজন অনুযায়ী Android-এর `createAndManageUser()` বা `createProfile()`-এর supported API path যাচাই করবে।
+
+এই API-গুলোর availability, API level, Device Owner requirement এবং provisioning restrictions যাচাই না করে implementation করবে না।
+
+Clone Profile তৈরি করার জন্য Oplus-এর supported API খুঁজবে। User 999-কে hardcode করে নতুন Profile তৈরি করার চেষ্টা করবে না।
+
+## 2.3 Profile List
+
+প্রতিটি Profile-এর জন্য দেখাবে:
+
+- Name
+- User ID
+- Profile Type
+- Running / Stopped
+- Locked / Unlocked
+- Number of installed apps
+- Current Profile indicator
+
+## 2.4 Profile Delete
+
+fOCUS থেকে তৈরি করা Profile delete করার ব্যবস্থা থাকবে।
+
+Delete করার আগে confirmation:
+
+```text
+Delete Profile?
+
+This will remove the selected profile
+and its associated apps and data.
+
+Cancel | Delete
+```
+
+নিজের তৈরি Profile এবং OEM-managed Clone Profile-এর deletion rules আলাদা হবে।
+
+OEM Clone Profile-কে সাধারণ User deletion API দিয়ে মুছে ফেলার চেষ্টা করবে না।
+
+## 2.5 Profile Refresh
+
+- Manual refresh।
+- Profile created event।
+- Profile removed event।
+- Profile state changed event।
+- Profile unlock event।
+
+---
+
+# PHASE 3 — Cross-Profile App Management
+
+এটি সবচেয়ে গুরুত্বপূর্ণ Phase।
+
+Main Profile-এর fOCUS থেকে অন্য Profile-এর apps পরিচালনা করা যাবে, যদি Android/OEM অনুমোদিত capability পাওয়া যায়।
+
+## 3.1 Installed App Discovery
+
+প্রতিটি Profile-এর installed apps সংগ্রহ করবে।
+
+UI:
+
+```text
+Profiles
+  ├── Owner (User 0)
+  ├── Work (User 10)
+  ├── Personal (User 11)
+  └── Clone (User 999)
+```
+
+Profile নির্বাচন করলে তার Apps List দেখাবে।
+
+প্রতিটি App Card:
+
+- App Icon
+- App Name
+- Package Name
+- Installed User ID
+- Enabled/Disabled
+- Clone Badge
+- Launch Button
+- More Options
+
+একই app একাধিক Profile-এ থাকলে আলাদা card হিসেবে দেখাতে হবে।
+
+## 3.2 App Search & Filter
+
+- Search by app name।
+- Search by package name।
+- Installed apps।
+- Disabled apps।
+- System apps।
+- User apps।
+- Clone apps।
+
+## 3.3 App Install for Other Profile
+
+Main Profile থেকে অন্য Profile-এ app install করার ব্যবস্থা থাকবে।
+
+দুটি supported workflow পরীক্ষা করবে:
+
+1. Profile-specific PackageInstaller workflow।
+2. আগে থেকেই device-এ থাকা package অন্য User-এ install করার অনুমোদিত system workflow।
+
+`install-existing` shell command-কে ordinary app implementation ধরে নেবে না।
+
+প্রয়োজনীয় cross-user permission না থাকলে operation unavailable দেখাবে।
+
+প্রতিটি installation-এর আগে target Profile এবং package নিশ্চিত করবে।
+
+## 3.4 App Uninstall
+
+Main Profile থেকে selected Profile-এর app uninstall করা যাবে, যেখানে Android API অনুমোদন করে।
+
+Uninstall operation-এ:
+
+- Target User ID।
+- Package Name।
+- Confirmation।
+- Result।
+- Error reason।
+
+রাখতে হবে।
+
+অন্য User-এর app uninstall করার সময় Owner Profile-এর একই package যেন ভুল করে uninstall না হয়।
+
+## 3.5 Enable / Disable
+
+প্রতিটি Profile-এর জন্য আলাদা app state দেখাবে।
+
+অনুমোদিত API ছাড়া অন্য Profile-এর app enable/disable করার চেষ্টা করবে না।
+
+## 3.6 App Data Isolation
+
+প্রতিটি User-এর app data আলাদা থাকবে।
+
+fOCUS কোনোভাবেই User 0 এবং User 999-এর private app data একত্র করবে না।
+
+---
+
+# PHASE 4 — Cross-Profile App Launch
+
+Main Profile থেকে অন্য Profile-এর app চালু করা যাবে।
+
+Oplus Launcher-এর `AppLauncher.java` অনুসরণ করবে।
+
+Reference:
+
+```java
+UserHandle userHandle =
+    itemInfo == null ? null : itemInfo.user;
+
+if (userHandle == null ||
+    userHandle.equals(Process.myUserHandle())) {
+
+    context.startActivity(intent, bundle);
+
+} else {
+
+    ((LauncherApps) context.getSystemService(
+        LauncherApps.class
+    )).startMainActivity(
+        intent.getComponent(),
+        userHandle,
+        intent.getSourceBounds(),
+        bundle
+    );
+}
+```
+
+fOCUS implementation-এর requirements:
+
+1. App-এর package এবং component সংগ্রহ।
+2. Correct UserHandle নির্ধারণ।
+3. Profile unlocked কি না পরীক্ষা।
+4. Activity enabled কি না পরীক্ষা।
+5. Profile-aware launch।
+6. Error handling।
+
+Possible errors:
+
+- `SecurityException`
+- `ActivityNotFoundException`
+- Profile locked।
+- Package disabled।
+- App not installed।
+- Profile stopped।
+- OEM restriction।
+
+ব্যবহারকারীকে meaningful error দেখাতে হবে।
+
+**বিশেষ লক্ষ্য:** User 999-এর Telegram বা অন্য Clone App Main Profile-এর fOCUS থেকে চালু করা।
+
+এটি ADB shell-এর `am start --user 999`-এর মতো কাজ করবে কি না নয়; ordinary fOCUS APK থেকে অনুমোদিত API দিয়ে সম্ভব কি না সেটিই যাচাই করতে হবে।
+
+---
+
+# PHASE 5 — Profile Switch System
+
+fOCUS-এর প্রতিটি Profile-এর জন্য আলাদা Switch Button থাকবে।
+
+## 5.1 Profile Switch UI
+
+উদাহরণ:
+
+```text
+┌──────────────────────────────┐
+│       PROFILE MANAGER        │
+├──────────────────────────────┤
+│                              │
+│  Owner                       │
+│  User ID: 0                  │
+│  [CURRENT PROFILE]           │
+│                              │
+│  Work                        │
+│  User ID: 10                 │
+│  [ SWITCH ]                  │
+│                              │
+│  Personal                    │
+│  User ID: 11                 │
+│  [ SWITCH ]                  │
+│                              │
+│  Clone                       │
+│  User ID: 999                │
+│  [ SWITCH ]                  │
+│                              │
+└──────────────────────────────┘
+```
+
+## 5.2 Switch Behaviour
+
+Switch button চাপলে:
+
+- Target User ID যাচাই করবে।
+- Target Profile-এর state পরীক্ষা করবে।
+- প্রয়োজন হলে supported start/unlock flow চালাবে।
+- Authorized user-switch API ব্যবহার করবে।
+- Switch সফল হলে result update করবে।
+
+Android-এ full User switch এবং Clone/Managed Profile-এর কার্যপ্রণালি এক নয়।
+
+সুতরাং:
+
+- Full User switch: supported system user-switch API।
+- Managed Profile: profile enable/quiet-mode এবং OEM-supported behaviour।
+- Clone Profile: Realme/Oplus-supported profile behaviour।
+
+একই generic `switchUser()` method সব Profile-এর জন্য ব্যবহার করবে না।
+
+## 5.3 Important Limitation
+
+`UserManager`-এর সব API সাধারণ অ্যাপ থেকে ব্যবহারযোগ্য নয়।
+
+`ActivityManager.switchUser()`-এর মতো restricted/system API-কে normal application permission দিয়ে ব্যবহারযোগ্য ধরে নেবে না।
+
+প্রতিটি switch operation-এর জন্য capability detection এবং error handling রাখতে হবে।
+
+যদি সাধারণ fOCUS APK থেকে সম্ভব না হয়, তাহলে supported Device Owner বা OEM-authorized integration-এর architecture document করবে।
+
+---
+
+# PHASE 6 — Profile-Specific Home Screen Shortcuts
+
+এটি একটি গুরুত্বপূর্ণ feature।
+
+প্রতিটি Profile-এর জন্য fOCUS থেকে আলাদা shortcut তৈরি করা যাবে।
+
+## 6.1 Shortcut Types
+
+প্রতিটি Profile-এর জন্য:
+
+- Switch to Profile
+- Open Profile Apps
+- Profile Dashboard
+
+প্রতিটি App-এর জন্য:
+
+- Launch App in User 0
+- Launch App in User 10
+- Launch App in User 999
+
+যদি একই package একাধিক User-এ থাকে, shortcut identity-তে User ID থাকতে হবে।
+
+## 6.2 Shortcut Example
+
+```text
+Home Screen:
+
+[Owner Profile]
+[Work Profile]
+[Personal Profile]
+[Clone Profile]
+```
+
+প্রতিটি shortcut-এ:
+
+- Profile name।
+- Profile icon।
+- User ID।
+- Profile-specific visual badge।
+
+## 6.3 Android ShortcutManager
+
+Official ShortcutManager এবং `requestPinShortcut()` API পরীক্ষা করবে।
+
+Shortcut ID:
+
+```java
+String shortcutId =
+    "profile_" + userId;
+```
+
+App shortcut identity:
+
+```java
+String shortcutId =
+    packageName + "_user_" + userId;
+```
+
+Shortcut-এর launch intent যেন ভুল Profile-এ launch না করে।
+
+## 6.4 Shortcuts Across All Profiles
+
+প্রতিটি User-এর launcher environment আলাদা হতে পারে।
+
+তাই:
+
+- User 0-এর shortcut User 0-এর launcher-এ।
+- User 10-এর shortcut User 10-এর launcher-এ।
+- User 11-এর shortcut User 11-এর launcher-এ।
+- User 999-এর shortcut Clone Profile launcher-এ।
+
+এই behaviour বাস্তবে supported কি না পরীক্ষা করবে।
+
+যদি shortcut অন্য Profile-এ দেখাতে হয়, সেই Profile-এ fOCUS installed থাকা বা অনুমোদিত launcher/OEM integration প্রয়োজন কি না যাচাই করবে।
+
+শুধু User 0 থেকে `requestPinShortcut()` call করে সব Profile-এর launcher-এ shortcut তৈরি হয়েছে বলে দাবি করবে না।
+
+---
+
+# PHASE 7 — Oplus / Realme Clone Profile Integration
+
+এই Phase-এ `OplusLauncher-src.zip`-এর source code ব্যবহার করবে।
+
+প্রধান source files:
+
+```text
+com/android/common/multiapp/MultiAppManager.java
+
+com/android/launcher/OplusLauncherAppsCompat.java
+
+com/android/launcher/familyspace/FamilySpaceUtil.java
+
+com/oplus/util/PackageCacheUtils.java
+
+com/android/launcher3/views/AppLauncher.java
+
+com/android/launcher3/model/data/AppInfo.java
+
+com/android/launcher3/icons/OplusLauncherActivityCachingLogic.java
+
+com/android/launcher3/pm/UserCache.java
+
+com/android/launcher3/OplusLauncherModel.java
+
+com/oplus/quickstep/locksetting/contract/LockSettingModel.java
+
+com/oplus/quickstep/locksetting/contract/AppEntry.java
+```
+
+## 7.1 Oplus API Discovery
+
+Device-এ পাওয়া framework files:
+
+```text
+/system/framework/oplus-framework.jar
+
+/system/framework/oplus-services.jar
+
+/system/framework/oplus-support-wrapper.jar
+```
+
+Installed package:
+
+```text
+com.oplus.multiapp
+```
+
+আগের তিনটি JAR পরীক্ষা করে `OplusMultiAppManager` class পাওয়া যায়নি।
+
+তাই পরবর্তী analysis-এ:
+
+- `com.oplus.multiapp` APK।
+- অন্য Oplus framework JAR।
+- Binder interfaces।
+- System services।
+- OEM permissions।
+- API signatures।
+
+পরীক্ষা করবে।
+
+## 7.2 Oplus Integration Layer
+
+Oplus-specific code আলাদা adapter-এ রাখতে হবে।
+
+Example:
+
+```java
+public interface OplusMultiAppCompat {
+
+    boolean isSupported();
+
+    List<String> getCloneAppPackages();
+
+    String getCloneAppAlias(String packageName);
+
+    boolean isCloneProfile(UserHandle handle);
+}
+```
+
+এটি একটি architecture example, verified API নয়।
+
+Oplus API পাওয়া না গেলে fallback Android APIs ব্যবহার করবে।
+
+## 7.3 Clone Profile Discovery
+
+- User 999 existence check।
+- Profile type check।
+- Parent User ID check।
+- Clone-enabled package list।
+- Package enabled status।
+- Clone profile unlock state।
+- Profile event monitoring।
+
+## 7.4 Clone App Badge
+
+প্রতিটি Clone App-এর icon বা card-এ Clone badge দেখাবে।
+
+একই package-এর Owner এবং Clone copy আলাদাভাবে identify করতে হবে।
+
+---
+
+# PHASE 8 — UI, Testing, Reliability & Final Integration
+
+## 8.1 Main Dashboard
+
+fOCUS-এ একটি নতুন Profile Management section থাকবে।
+
+```text
+fOCUS
+│
+├── Dashboard
+│
+├── Profile Manager
+│   ├── All Profiles
+│   ├── Create Profile
+│   ├── Profile Details
+│   └── Profile Switch
+│
+├── App Manager
+│   ├── Owner Apps
+│   ├── Work Apps
+│   ├── Personal Apps
+│   └── Clone Apps
+│
+├── Shortcuts
+│
+└── Settings
+    ├── Profile Settings
+    ├── App Management
+    ├── OEM Integration
+    └── Permissions & Capabilities
+```
+
+## 8.2 Profile Details Screen
+
+প্রতিটি Profile-এ:
+
+- Profile name।
+- User ID।
+- Profile type।
+- Running status।
+- Unlock status।
+- Installed app count।
+- Switch button।
+- View Apps button।
+- Create Shortcut button।
+- Delete Profile button (যেখানে অনুমোদিত)।
+
+## 8.3 Error Handling
+
+সব operation-এর জন্য:
+
+- Loading state।
+- Success state।
+- Failure state।
+- Permission error।
+- Unsupported operation।
+- Retry option।
+
+কোনো operation ব্যর্থ হলে false success দেখানো যাবে না।
+
+## 8.4 Testing Requirements
+
+নিচের scenario পরীক্ষা করতে হবে:
+
+1. User 0 থেকে User 10-এর app list দেখা।
+2. User 0 থেকে User 999-এর Clone App list দেখা।
+3. একই package দুই Profile-এ থাকলে দুটি entry দেখা।
+4. User 999-এর Telegram launch করা।
+5. User 999-এ app install করা।
+6. User 999 থেকে app uninstall করা।
+7. User 10-এ নতুন app install করা।
+8. User 10-এর app launch করা।
+9. User 10-এ switch করা।
+10. User 10-এর shortcut তৈরি করা।
+11. User 999-এর shortcut তৈরি করা।
+12. Profile delete করা।
+13. Profile locked থাকলে handling।
+14. Profile stopped থাকলে handling।
+15. Reboot-এর পর Profile list refresh।
+16. App update-এর পর cache refresh।
+17. একই package-এর data isolation।
+18. Permission unavailable থাকলে graceful fallback।
+
+সব test-এর actual result document করতে হবে।
+
+---
+
+# 5. Security & Permission Rules
+
+এগুলো বাধ্যতামূলক:
+- User-এর confirmation ছাড়া Profile delete করা যাবে না।
+- OEM-specific API ব্যবহার করলে compatibility check করতে হবে।
+- Device Owner এবং privileged/system app-এর পার্থক্য বজায় রাখতে হবে।
+
+যে operation সাধারণ APK থেকে সম্ভব নয়, সেটি স্পষ্টভাবে unavailable দেখাবে।
+
+প্রয়োজনে আলাদা supported deployment option document করবে:
+
+1. Standard APK mode।
+2. Properly provisioned Device Owner mode।
+3. OEM-authorized privileged integration mode।
+
+কোনো mode-কে অন্য mode-এর privilege আছে বলে ধরে নেবে না।
+
+---
+
+# 6. Development Rules
+
+1. প্রতিটি Phase আলাদাভাবে implement করবে।
+2. Existing functionality নষ্ট করবে না।
+3. Duplicate classes তৈরি করবে না।
+4. Clean modular architecture ব্যবহার করবে।
+5. User ID এবং Profile type dynamic রাখতে হবে।
+6. সব operation-এর জন্য  error handling রাখতে হবে।
+7. UI responsive ও lightweight হবে।
+8. App crash বা ANR এড়াতে background operations সঠিকভাবে পরিচালনা করবে।
+9. API level compatibility বজায় রাখবে।
+10. কোনো API কাজ না করলে অনুমান করে success দেখাবে না।
+
+# 7. Final Expected Result
+
+আমি চাই fOCUS-এর Main Profile থেকেই পুরো supported Multi-User environment পরিচালনা করতে।
+
+উদাহরণ:
+
+```text
+                 fOCUS
+                   |
+             Main Profile
+                User 0
+                   |
+          ┌────────┼────────┐
+          |        |        |
+       User 10  User 11  User 999
+          |        |        |
+        Apps     Apps    Clone Apps
+          |        |        |
+       Install  Install  Install
+       Delete   Delete   Delete
+       Launch   Launch   Launch
+          |        |        |
+        Switch   Switch   Switch
+          |        |        |
+       Shortcut Shortcut Shortcut
+```
+
+একটি central fOCUS interface থেকে সব Profile-এর supported operations পরিচালনা করতে চাই।
+
+**সবচেয়ে গুরুত্বপূর্ণ তিনটি বিষয়:**
+
+1. Main Profile থেকে অন্য Profile-এর apps install, delete এবং launch করা।
+2. fOCUS-এর আলাদা Profile Switch Button দিয়ে Profile পরিবর্তন করা।
+3. প্রতিটি Profile এবং তার App-এর জন্য Home Screen Shortcut তৈরি করা, যেখানে Android ও launcher-এর অনুমতি অনুযায়ী shortcut সঠিক Profile-এ কাজ করবে।

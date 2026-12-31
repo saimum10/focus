@@ -8,6 +8,15 @@ Android focus and device-restriction app. Package `com.focus.app` · Kotlin · J
 
 **Status: NOT READY for release.** No APK has been built or device-tested. See [progress.txt](progress.txt) and [RELEASE_NOTES.md](RELEASE_NOTES.md).
 
+## Profile shortcuts (prompt.txt, multi-profile Phase 6)
+
+Device tab > Users and profiles: "Add home screen shortcut" on a profile (switch, apps, dashboard), and "Shortcut" on an app in a profile's app list. Android pins them on the home screen of the user fOCUS runs in, never on another user's. Details: [capability matrix](docs/ANDROID_CAPABILITY_MATRIX.md). Not device-verified.
+
+- [ ] Shortcuts for user 10 and user 999 appear on the Realme home screen with the user id badge
+- [ ] Each kind opens the right profile, also after a cold start and a reboot
+- [ ] During a focus session a switch or profile app shortcut is refused
+- [ ] After deleting a profile its shortcuts are greyed out
+
 ## One tap Kill (redesign Phase 3)
 
 "Kill all" on Home and the Device tab, a pinned Home screen shortcut and a Quick Settings tile all run one use case (`session/KillEngine`).
@@ -496,3 +505,10 @@ Device checklist (none of this has been run on a device):
 2. Update over the old APK; then reboot with suspended and disabled apps, web filter, limit and an auto task set.
 3. Add the widget: status, countdown, Kill all.
 4. With a disabled app and web filter on, use "Remove Device Owner": app and DNS come back. It is refused during Strict.
+
+## Oplus clone profile (prompt.txt, multi-profile Phase 7)
+
+Clone profiles are marked with a badge, show their parent user, and list their apps package by package as the
+Oplus launcher does. Oplus-specific code is in `device/OplusMultiAppCompat.kt`. No OEM API, hidden API or
+reflection is used. Details and the device checklist are in `docs/ANDROID_CAPABILITY_MATRIX.md`, Phase 7.
+JVM tests: `OemCloneTest`, `OemInspectorTest`. Not built or run on a device.

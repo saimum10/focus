@@ -32,7 +32,11 @@ import com.focus.app.ui.theme.FocusTheme
 
 /** Root composable: theme, background, state holders, navigation. */
 @Composable
-fun FocusApp(dependencies: FocusDependencies) {
+fun FocusApp(
+    dependencies: FocusDependencies,
+    openProfile: ProfileRoute? = null,
+    onProfileOpened: () -> Unit = {},
+) {
     val stored by dependencies.appearance.appearance.collectAsStateWithLifecycle<Appearance?>(null)
     // Wait for the saved theme so the default one never flashes first.
     val appearance = stored ?: return
@@ -77,7 +81,7 @@ fun FocusApp(dependencies: FocusDependencies) {
                 // Wait for the stored flag so returning users never see the intro flash by.
                 onboardingCompleted == null -> Unit
                 onboardingCompleted == true || introDone ->
-                    FocusShell(appViewModel, draftViewModel, dependencies)
+                    FocusShell(appViewModel, draftViewModel, dependencies, openProfile, onProfileOpened)
                 else -> OnboardingScreen(
                     onFinish = {
                         introDone = true

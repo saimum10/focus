@@ -14,6 +14,7 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -27,6 +28,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
 import com.focus.app.R
 import com.focus.app.ui.FocusDependencies
+import com.focus.app.ui.ProfileRoute
 import com.focus.app.ui.state.AppViewModel
 import com.focus.app.ui.state.SessionDraftViewModel
 
@@ -58,6 +60,8 @@ fun FocusShell(
     appViewModel: AppViewModel,
     draftViewModel: SessionDraftViewModel,
     dependencies: FocusDependencies,
+    openProfile: ProfileRoute? = null,
+    onProfileOpened: () -> Unit = {},
 ) {
     val navController = rememberNavController()
     var selected by rememberSaveable { mutableStateOf(Tab.Home) }
@@ -106,5 +110,15 @@ fun FocusShell(
                 }
             }
         }
+    }
+
+    // Placed after the NavHost, so its graph exists by the time this runs.
+    LaunchedEffect(openProfile) {
+        val route = openProfile ?: return@LaunchedEffect
+        navController.openTab(FocusRoutes.DEVICE)
+        navController.navigate(
+            if (route.dashboard) "profile_dashboard/${route.userId}" else "profiles/${route.userId}",
+        )
+        onProfileOpened()
     }
 }
