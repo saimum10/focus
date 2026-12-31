@@ -75,7 +75,13 @@ fun ProfileAppsScreen(
     val working = busy || loadedFor != adding
     val canChange = sessionIdle && !working
 
-    FocusScreen(title = stringResource(R.string.profile_apps_title, userId), onBack = onBack, scrollable = false) {
+    FocusScreen(
+        title = stringResource(R.string.profile_apps_title, userId),
+        onBack = onBack,
+        scrollable = false,
+        onRefresh = { result = null; launchFailure = null; pinned = null; tick++ },
+        refreshEnabled = !working,
+    ) {
         OutlinedTextField(
             value = query,
             onValueChange = { query = it },
@@ -88,12 +94,9 @@ fun ProfileAppsScreen(
                 FilterChip(selected = filter == it, onClick = { filter = it }, label = { Text(stringResource(filterName(it))) })
             }
         }
-        Row {
-            TextButton(onClick = { result = null; launchFailure = null; pinned = null; tick++ }, enabled = !working) { Text(stringResource(R.string.profiles_refresh)) }
-            if (manageable) {
-                TextButton(onClick = { adding = !adding }, enabled = !working) {
-                    Text(stringResource(if (adding) R.string.profile_apps_installed else R.string.profile_apps_add))
-                }
+        if (manageable) {
+            TextButton(onClick = { adding = !adding }, enabled = !working) {
+                Text(stringResource(if (adding) R.string.profile_apps_installed else R.string.profile_apps_add))
             }
         }
         if (working) NoteText(stringResource(R.string.profiles_working))

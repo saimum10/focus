@@ -1,15 +1,19 @@
 package com.focus.app.ui.components
 
 import androidx.compose.material3.IconButton
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -39,6 +43,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.KeyboardActions
@@ -84,6 +89,8 @@ fun FocusScreen(
     modifier: Modifier = Modifier,
     actions: (@Composable ColumnScope.() -> Unit)? = null,
     scrollable: Boolean = true,
+    onRefresh: (() -> Unit)? = null,
+    refreshEnabled: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val spacing = MaterialTheme.spacing
@@ -92,16 +99,22 @@ fun FocusScreen(
         modifier = modifier.fillMaxSize().safeDrawingPadding(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Column(Modifier.widthIn(max = maxWidth).fillMaxWidth()) {
+        Row(
+            Modifier.widthIn(max = maxWidth).fillMaxWidth().padding(horizontal = spacing.s),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             if (onBack != null) {
-                IconButton(
-                    onClick = onBack,
-                    modifier = Modifier.padding(start = spacing.s),
-                ) {
+                IconButton(onClick = onBack) {
                     Icon(painterResource(R.drawable.ic_back), contentDescription = stringResource(R.string.action_back))
                 }
-            } else {
+            } else if (onRefresh == null) {
                 Spacer(Modifier.height(spacing.l))
+            }
+            Spacer(Modifier.weight(1f))
+            if (onRefresh != null) {
+                TextButton(onClick = onRefresh, enabled = refreshEnabled) {
+                    Text(stringResource(R.string.profiles_refresh), style = MaterialTheme.typography.labelLarge)
+                }
             }
         }
         Column(
@@ -141,13 +154,19 @@ fun FocusScreen(
     }
 }
 
+/** Centred, only as wide as the label needs, and low. Material keeps the touch area at 48dp. */
+private fun Modifier.compactButton(): Modifier = fillMaxWidth()
+    .wrapContentWidth(Alignment.CenterHorizontally)
+    .widthIn(min = 160.dp)
+    .heightIn(min = 40.dp)
+
 @Composable
 fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
     Button(
         onClick = onClick,
         enabled = enabled,
         shape = MaterialTheme.shapes.medium,
-        modifier = modifier.fillMaxWidth().padding(vertical = MaterialTheme.spacing.xs).heightIn(min = 52.dp),
+        modifier = modifier.compactButton(),
     ) { Text(text, style = MaterialTheme.typography.labelLarge) }
 }
 
@@ -158,7 +177,7 @@ fun SecondaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modi
         enabled = enabled,
         shape = MaterialTheme.shapes.medium,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = modifier.fillMaxWidth().padding(vertical = MaterialTheme.spacing.xs).heightIn(min = 52.dp),
+        modifier = modifier.compactButton(),
     ) { Text(text, style = MaterialTheme.typography.labelLarge) }
 }
 
@@ -178,13 +197,16 @@ fun SectionLabel(text: String, modifier: Modifier = Modifier) {
         style = MaterialTheme.typography.labelLarge,
         color = MaterialTheme.colorScheme.primary,
         modifier = modifier
-            .padding(top = MaterialTheme.spacing.l, bottom = MaterialTheme.spacing.s)
+            .padding(top = MaterialTheme.spacing.m, bottom = MaterialTheme.spacing.xs)
             .semantics { heading() },
     )
 }
 
 /** Longer texts than this show a short preview with "Learn more". */
 private const val PREVIEW_LIMIT = 110
+
+/** How much of a longer text the preview keeps, so that it and "Learn more" fit in about two lines. */
+private const val PREVIEW_CUT = 80
 
 /** Body paragraph. [secondary] uses the lower-emphasis text color. [collapse] shows a short preview of a long explanation. */
 @Composable
@@ -219,6 +241,32 @@ fun NoteText(text: String, modifier: Modifier = Modifier, collapse: Boolean = fa
     )
 }
 
+/** [text] with a "Learn more" link right after its last word. */
+@Composable
+private fun TextWithLearnMore(
+    text: String,
+    style: TextStyle,
+    color: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    // Non-breaking spaces keep the two words of the link on one line.
+    val link = stringResource(R.string.learn_more).replace(' ', '\u00A0')
+    val linkStyle = SpanStyle(color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Medium)
+    Text(
+        buildAnnotatedString {
+            append(text)
+            append("  ")
+            withLink(LinkAnnotation.Clickable("learn_more", TextLinkStyles(style = linkStyle)) { onClick() }) {
+                append(link)
+            }
+        },
+        style = style,
+        color = color,
+        modifier = modifier,
+    )
+}
+
 @Composable
 private fun ShortText(text: String, style: TextStyle, color: Color, full: Boolean, modifier: Modifier) {
     if (full || text.length <= PREVIEW_LIMIT) {
@@ -226,12 +274,8 @@ private fun ShortText(text: String, style: TextStyle, color: Color, full: Boolea
         return
     }
     var open by remember { mutableStateOf(false) }
-    Column(modifier) {
-        Text(text, style = style, color = color, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        TextButton(onClick = { open = true }, contentPadding = PaddingValues(0.dp)) {
-            Text(stringResource(R.string.learn_more))
-        }
-    }
+    val preview = text.replace(Regex("\\s+"), " ").take(PREVIEW_CUT).substringBeforeLast(' ').trimEnd(',', ';', ':', '.')
+    TextWithLearnMore("$preview…", style, color, { open = true }, modifier)
     if (open) LearnMoreSheet(null, text) { open = false }
 }
 
@@ -254,11 +298,12 @@ fun SelectableRow(
         modifier = modifier
             .fillMaxWidth()
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
-            .padding(vertical = spacing.s),
+            .heightIn(min = spacing.touchTarget)
+            .padding(vertical = spacing.xs),
         verticalAlignment = Alignment.Top,
     ) {
-        RadioButton(selected = selected, onClick = null, modifier = Modifier.padding(top = spacing.s, end = spacing.m))
-        Column(Modifier.weight(1f).padding(vertical = spacing.s)) {
+        RadioButton(selected = selected, onClick = null, modifier = Modifier.padding(top = spacing.xs, end = spacing.m))
+        Column(Modifier.weight(1f).padding(vertical = spacing.xs)) {
             Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
             if (supporting != null) {
                 Text(
@@ -276,7 +321,7 @@ fun SelectableRow(
 @Composable
 fun InfoRow(label: String, value: String) {
     val spacing = MaterialTheme.spacing
-    Column(Modifier.fillMaxWidth().padding(vertical = spacing.s).semantics(mergeDescendants = true) {}) {
+    Column(Modifier.fillMaxWidth().padding(vertical = spacing.xs).semantics(mergeDescendants = true) {}) {
         Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(value, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onBackground)
     }
@@ -291,7 +336,7 @@ fun NavRow(title: String, supporting: String?, onClick: () -> Unit) {
             .fillMaxWidth()
             .clickable(role = Role.Button, onClick = onClick)
             .heightIn(min = spacing.touchTarget)
-            .padding(vertical = spacing.m),
+            .padding(vertical = spacing.s),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         RowText(title, supporting, Modifier.weight(1f))
@@ -321,7 +366,7 @@ fun ActionRow(
         Modifier
             .fillMaxWidth()
             .heightIn(min = spacing.touchTarget)
-            .padding(vertical = spacing.s),
+            .padding(vertical = spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (leading != null) {
@@ -342,7 +387,7 @@ fun ActionRow(
     }
 }
 
-/** On/off row; the whole row toggles. [onLearnMore] adds a link under it. */
+/** On/off row; the whole row toggles. [onLearnMore] is the link at the end of [supporting]. */
 @Composable
 fun SwitchRow(
     title: String,
@@ -356,25 +401,32 @@ fun SwitchRow(
         Modifier
             .fillMaxWidth()
             .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
-            .padding(vertical = spacing.m),
+            .heightIn(min = spacing.touchTarget)
+            .padding(vertical = spacing.s),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        RowText(title, supporting, Modifier.weight(1f).padding(end = spacing.m))
+        RowText(title, supporting, Modifier.weight(1f).padding(end = spacing.m), onLearnMore)
         Switch(checked = checked, onCheckedChange = null)
     }
-    TextButton(onClick = onLearnMore) { Text(stringResource(R.string.learn_more)) }
 }
 
 @Composable
-private fun RowText(title: String, supporting: String?, modifier: Modifier = Modifier) {
+private fun RowText(
+    title: String,
+    supporting: String?,
+    modifier: Modifier = Modifier,
+    onLearnMore: (() -> Unit)? = null,
+) {
     Column(modifier) {
         Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
         if (supporting != null) {
-            Text(
-                supporting,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            val style = MaterialTheme.typography.bodyMedium
+            val color = MaterialTheme.colorScheme.onSurfaceVariant
+            if (onLearnMore != null) {
+                TextWithLearnMore(supporting, style, color, onLearnMore)
+            } else {
+                Text(supporting, style = style, color = color)
+            }
         }
     }
 }

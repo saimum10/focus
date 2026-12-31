@@ -126,14 +126,6 @@
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode|density|fontScale|locale|layoutDirection"
             android:theme="@style/Theme.FOCUS.Overlay" />
 
-        <!-- Asks before the "back to main" notification switches the user. -->
-        <activity
-            android:name=".ui.profiles.ReturnConfirmActivity"
-            android:exported="false"
-            android:excludeFromRecents="true"
-            android:taskAffinity=""
-            android:theme="@style/Theme.FOCUS.Overlay" />
-
         <service
             android:name=".ui.kill.KillTileService"
             android:exported="true"
@@ -166,8 +158,6 @@
                 <action android:name="android.app.action.DEVICE_ADMIN_SERVICE" />
             </intent-filter>
         </service>
-
-        <receiver android:name=".device.ReturnToMainReceiver" android:exported="false" />
 
         <service
             android:name=".device.ScreenOffKillService"

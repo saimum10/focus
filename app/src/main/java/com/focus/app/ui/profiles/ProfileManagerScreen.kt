@@ -42,7 +42,7 @@ fun AppManagerScreen(profiles: Profiles, onOpenApps: (Int) -> Unit, onBack: () -
         }
         loading = false
     }
-    FocusScreen(title = stringResource(title), onBack = onBack) {
+    FocusScreen(title = stringResource(title), onBack = onBack, onRefresh = { tick++ }) {
         // Only before the first answer: a later reload keeps the page as it is, so nothing jumps.
         if (loading && listing == null) NoteText(stringResource(R.string.profiles_loading))
         listing?.let { list ->
@@ -53,7 +53,6 @@ fun AppManagerScreen(profiles: Profiles, onOpenApps: (Int) -> Unit, onBack: () -
                 NavRow(name, stringResource(R.string.pm_user, profile.userId)) { onOpenApps(profile.userId) }
             }
         }
-        SecondaryButton(stringResource(R.string.profiles_refresh), { tick++ })
     }
 }
 
@@ -86,7 +85,12 @@ fun CapabilitiesScreen(
         tick++
         onPauseOrDispose { }
     }
-    FocusScreen(title = stringResource(R.string.pm_caps), onBack = onBack) {
+    FocusScreen(
+        title = stringResource(R.string.pm_caps),
+        onBack = onBack,
+        onRefresh = { tick++ },
+        refreshEnabled = checked != null,
+    ) {
         listOf(
             R.string.pm_cap_list to caps.listAllUsers,
             R.string.pm_cap_full to caps.createFullUser,
@@ -120,7 +124,6 @@ fun CapabilitiesScreen(
                 }
             }
         }
-        SecondaryButton(stringResource(R.string.pm_retry), { tick++ }, enabled = checked != null)
         SecondaryButton(stringResource(R.string.guide_title), onOpenGuide)
     }
 }

@@ -238,14 +238,14 @@ Tests written in Phase 4 (JVM, run in Phase 8): `SessionTimingTest`, `SessionMac
 
 Gradle ABI splits produce real, separate APKs: `arm64-v8a`, `armeabi-v7a`, `x86`, `x86_64`, plus a `universal` APK. Each ABI APK contains only its own native libraries.
 
-`.github/workflows/build.yml` runs only when started by hand: **Actions → Build APKs → Run workflow**, then type a version such as `1.2.0`. Pushing code does not build anything. It first runs the JVM unit tests and Android lint; if either fails, no APK is built or published and the failure is in the run log. It then publishes **10 separate artifacts**:
+`.github/workflows/build.yml` runs only when started by hand: **Actions → Build APKs → Run workflow**, then type a version such as `1.2.0`. Pushing code does not build anything. It first runs the JVM unit tests and Android lint; if either fails, no APK is built or published and the failure is in the run log. It then publishes **5 separate artifacts**, all signed release builds. `<version>` is what you typed:
 
 ```
-fOCUS-debug-arm64-v8a    fOCUS-release-arm64-v8a
-fOCUS-debug-armeabi-v7a  fOCUS-release-armeabi-v7a
-fOCUS-debug-x86          fOCUS-release-x86
-fOCUS-debug-x86_64       fOCUS-release-x86_64
-fOCUS-debug-universal    fOCUS-release-universal
+fOCUS-<version>-arm64-v8a
+fOCUS-<version>-armeabi-v7a
+fOCUS-<version>-x86
+fOCUS-<version>-x86_64
+fOCUS-<version>-universal
 ```
 
 `.github/scripts/collect-and-verify-apks.sh` checks the APK contents, not file names (see the prompt.txt Phase 5 section for the full list).
@@ -258,7 +258,7 @@ After a successful build, the APKs are attached to a **draft** release tagged `v
 
 ### Release signing secrets
 
-Debug APKs need no secrets. Release APKs are built and published only if **all four** repository secrets exist; otherwise only the 5 debug APKs are published, and an unsigned release APK is never published.
+All **four** repository secrets are required; without them the run stops, and an unsigned APK is never published. The workflow builds no debug APK.
 
 1. Create a keystore (keep it private, never commit it; `.gitignore` blocks `*.keystore` and `*.jks`):
    ```
@@ -274,9 +274,9 @@ Debug APKs need no secrets. Release APKs are built and published only if **all f
    | `ANDROID_KEY_ALIAS` | `focus` (or your alias) |
    | `ANDROID_KEY_PASSWORD` | key password |
 
-Secrets are exposed only to the steps that need them. The decoded keystore lives in the runner's temp directory and is deleted at the end of the job. Pull requests from forks have no access to secrets, so they build debug APKs only.
+Secrets are exposed only to the steps that need them. The decoded keystore lives in the runner's temp directory and is deleted at the end of the job.
 
-**Signing identity and Device Owner.** Android only installs an update signed with the same key, so a Device Owner install can only be updated by APKs from this keystore. Keep a backup: a lost key means removing Device Owner (possibly by factory reset) before a new build can be installed. When the secrets exist, **debug APKs are signed with this key too**. A debug APK is debuggable and `testOnly`, so treat it as sensitive: it is published next to the release APKs, and installing it over a release build may open ways around the restrictions (not tested on a device).
+**Signing identity and Device Owner.** Android only installs an update signed with the same key, so a Device Owner install can only be updated by APKs from this keystore. Keep a backup: a lost key means removing Device Owner (possibly by factory reset) before a new build can be installed.
 
 ### Downloading artifacts
 

@@ -38,15 +38,15 @@ chmod +x "$TOOLS"/*
 
 value() { sed -nE "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*\"?([^\" ]+)\"?.*/\\1/p" "$GRADLE_KTS" | head -n 1; }
 
-make_apk() { # <variant> <abi|universal> [field=value ...]
-  local variant="$1" abi="$2"; shift 2
-  python3 - "$WORK/proj/app/build/outputs/apk/$variant/app-$abi-$variant.apk" "$variant" "$abi" \
+make_apk() { # <abi|universal> [field=value ...]
+  local abi="$1"; shift
+  python3 - "$WORK/proj/app/build/outputs/apk/release/app-$abi-release.apk" "$abi" \
     "code=$(value versionCode)" "name=$(value versionName)" "min=$(value minSdk)" "target=$(value targetSdk)" "$@" <<'PY'
 import sys, zipfile
-path, variant, abi = sys.argv[1:4]
-fields = {"variant": variant, "signer": "Release", "testonly": "yes" if variant == "debug" else "no",
+path, abi = sys.argv[1:3]
+fields = {"signer": "Release", "testonly": "no",
           "permission": "android.permission.RECEIVE_BOOT_COMPLETED"}
-fields.update(a.split("=", 1) for a in sys.argv[4:])
+fields.update(a.split("=", 1) for a in sys.argv[3:])
 machines = {"arm64-v8a": 183, "armeabi-v7a": 40, "x86": 3, "x86_64": 62}
 with zipfile.ZipFile(path, "w") as z:
     z.writestr("meta", "".join(f"{k}={v}\n" for k, v in fields.items()))
@@ -58,20 +58,18 @@ PY
 
 fresh() {
   rm -rf "$WORK/proj"
-  mkdir -p "$WORK/proj/app/build/outputs/apk/debug" "$WORK/proj/app/build/outputs/apk/release"
+  mkdir -p "$WORK/proj/app/build/outputs/apk/release"
   cp "$GRADLE_KTS" "$WORK/proj/app/"
-  local v a
-  for v in debug release; do
-    for a in arm64-v8a armeabi-v7a x86 x86_64 universal; do make_apk "$v" "$a"; done
-  done
+  local a
+  for a in arm64-v8a armeabi-v7a x86 x86_64 universal; do make_apk "$a"; done
 }
 
-apk_path() { echo "$WORK/proj/app/build/outputs/apk/$1/app-$2-$1.apk"; }
+apk_path() { echo "$WORK/proj/app/build/outputs/apk/release/app-$1-release.apk"; }
 
 FAILED=0
 run() { # <label> <expected error text, or empty for success>
   local out status=0
-  out="$(cd "$WORK/proj" && ANDROID_HOME="$WORK/sdk" GITHUB_STEP_SUMMARY=/dev/null bash "$SCRIPT" debug release 2>&1)" || status=$?
+  out="$(cd "$WORK/proj" && ANDROID_HOME="$WORK/sdk" GITHUB_STEP_SUMMARY=/dev/null bash "$SCRIPT" 2>&1)" || status=$?
   if { [ -z "$2" ] && [ "$status" -eq 0 ]; } || { [ -n "$2" ] && [ "$status" -ne 0 ] && [[ "$out" == *"$2"* ]]; }; then
     echo "PASS  $1"
   else
@@ -79,19 +77,21 @@ run() { # <label> <expected error text, or empty for success>
   fi
 }
 
-fresh; run "a good set of 10 APKs" ""
-fresh; cp "$(apk_path debug x86)" "$(apk_path debug arm64-v8a)"; run "a renamed APK" "must contain only 'arm64-v8a'"
-fresh; make_apk debug x86 machine=62; run "a library for the wrong CPU" "not built for their ABI"
-fresh; make_apk release universal libs=x86; run "a universal APK lacking an ABI" "lacks native libs"
-fresh; make_apk release x86 "signer=Android Debug"; run "a debug-signed release" "debug certificate"
-fresh; make_apk release x86 signer=Other; run "two release keys" "different key than the other release"
-fresh; for a in arm64-v8a armeabi-v7a x86 x86_64 universal; do make_apk debug "$a" signer=Other; done
-run "debug and release keys differ" "debug and release APKs are signed with different keys"
-fresh; make_apk release x86 signer=; run "an unsigned APK" "apksigner rejected"
-fresh; make_apk release x86 permission=android.permission.INTERNET; run "INTERNET permission" "requests android.permission.INTERNET"
-fresh; make_apk release x86 code=999; run "a different version" "expected"
-fresh; make_apk release x86 testonly=yes; run "a testOnly release" "must not be testOnly"
-fresh; make_apk debug x86 testonly=no; run "a debug APK that is not testOnly" "not marked testOnly"
-fresh; rm "$(apk_path debug x86)"; run "a missing APK" "Expected exactly one APK"
+fresh; run "a good set of 5 APKs" ""
+for a in arm64-v8a armeabi-v7a x86 x86_64 universal; do
+  if [ ! -s "$WORK/proj/dist/fOCUS-$(value versionName)-$a.apk" ]; then
+    echo "FAIL  missing published name for $a"; FAILED=1
+  fi
+done
+fresh; cp "$(apk_path x86)" "$(apk_path arm64-v8a)"; run "a renamed APK" "must contain only 'arm64-v8a'"
+fresh; make_apk x86 machine=62; run "a library for the wrong CPU" "not built for their ABI"
+fresh; make_apk universal libs=x86; run "a universal APK lacking an ABI" "lacks native libs"
+fresh; make_apk x86 "signer=Android Debug"; run "a debug-signed APK" "debug certificate"
+fresh; make_apk x86 signer=Other; run "two signing keys" "different key than the other"
+fresh; make_apk x86 signer=; run "an unsigned APK" "apksigner rejected"
+fresh; make_apk x86 permission=android.permission.INTERNET; run "INTERNET permission" "requests android.permission.INTERNET"
+fresh; make_apk x86 code=999; run "a different version" "expected"
+fresh; make_apk x86 testonly=yes; run "a testOnly APK" "must not be testOnly"
+fresh; rm "$(apk_path x86)"; run "a missing APK" "Expected exactly one APK"
 
 exit "$FAILED"

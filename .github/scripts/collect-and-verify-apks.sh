@@ -1,24 +1,18 @@
 #!/usr/bin/env bash
 # Collects the real ABI-split APKs that Gradle produced, gives them their published
-# names (fOCUS-<variant>-<abi>.apk) in ./dist, and VERIFIES them by content:
+# names (fOCUS-<version>-<abi>.apk) in ./dist, and VERIFIES them by content:
 #   * file exists and is non-empty
 #   * package id, versionCode, versionName, minSdk and targetSdk match app/build.gradle.kts
 #   * native libraries match the ABI: folder names AND the CPU type in each .so header
 #   * no INTERNET or QUERY_ALL_PACKAGES permission; the merged permission list is reported
-#   * debug is testOnly, release is not
+#   * not testOnly
 #   * zip alignment, including 16 KB pages for native libraries (zipalign)
-#   * signature verifies (apksigner); release APKs must not be debug-signed;
-#     all APKs of one run that share a signing key are checked to really share it
-#   * no two APKs have the same content; exactly 5 APKs per requested variant end up in ./dist
+#   * signature verifies (apksigner), is not a debug certificate, and is the same for all APKs
+#   * no two APKs have the same content; exactly 5 APKs end up in ./dist
 #
-# Usage: collect-and-verify-apks.sh <variant>...      e.g.  debug   |   debug release
+# Usage: collect-and-verify-apks.sh
 # Files are copied, never rebuilt or repackaged: each one is a genuine Gradle output.
 set -euo pipefail
-
-if [ "$#" -eq 0 ]; then
-  echo "usage: $0 <variant>... (debug|release)" >&2
-  exit 2
-fi
 
 PACKAGE="com.focus.app"
 OUT_DIR="dist"
@@ -53,11 +47,11 @@ TARGET_SDK="$(gradle_value targetSdk)"
 rm -rf "$OUT_DIR"
 mkdir -p "$OUT_DIR"
 
-find_apk() { # <variant> <abi-or-universal>
-  local variant="$1" abi="$2"
-  local matches=( "app/build/outputs/apk/${variant}/app-${abi}-${variant}"*.apk )
+find_apk() { # <abi-or-universal>
+  local abi="$1"
+  local matches=( "app/build/outputs/apk/release/app-${abi}-release"*.apk )
   if [ "${#matches[@]}" -ne 1 ] || [ ! -e "${matches[0]}" ]; then
-    echo "::error::Expected exactly one APK for ${variant}/${abi}, found: ${matches[*]}" >&2
+    echo "::error::Expected exactly one APK for ${abi}, found: ${matches[*]}" >&2
     return 1
   fi
   printf '%s\n' "${matches[0]}"
@@ -89,7 +83,7 @@ PY
 }
 
 declare -A SEEN_CONTENT=() # sha256 -> file name
-declare -A SIGNER_OF=()    # variant -> certificate SHA-256
+SIGNER=""                  # certificate SHA-256 shared by all APKs
 
 SUMMARY="${GITHUB_STEP_SUMMARY:-/dev/null}"
 PERMISSION_NOTES="$(mktemp)"
@@ -101,8 +95,8 @@ trap 'rm -f "$PERMISSION_NOTES"' EXIT
   echo "|---|---|---|---|---|"
 } >> "$SUMMARY"
 
-verify_apk() { # <variant> <abi-or-universal> <src> <dest>
-  local variant="$1" abi="$2" src="$3" dest="$4"
+verify_apk() { # <abi-or-universal> <src> <dest>
+  local abi="$1" src="$2" dest="$3"
   cp "$src" "$dest"
 
   [ -s "$dest" ] || { echo "::error::$dest is empty" >&2; return 1; }
@@ -143,18 +137,12 @@ verify_apk() { # <variant> <abi-or-universal> <src> <dest>
     fi
   done
 
-  # Debug must be testOnly (removable Device Owner), release must never be.
-  local manifest test_only="no"
+  # A testOnly APK would let anyone with a computer remove Device Owner.
+  local manifest
   manifest="$("$AAPT2" dump xmltree --file AndroidManifest.xml "$dest")"
-  case "$manifest" in *testOnly*) test_only="yes" ;; esac
-  if [ "$variant" = "debug" ] && [ "$test_only" != "yes" ]; then
-    echo "::error::$dest (debug) is not marked testOnly" >&2
-    return 1
-  fi
-  if [ "$variant" = "release" ] && [ "$test_only" = "yes" ]; then
-    echo "::error::$dest (release) must not be testOnly" >&2
-    return 1
-  fi
+  case "$manifest" in
+    *testOnly*) echo "::error::$dest must not be testOnly" >&2; return 1 ;;
+  esac
 
   local abis; abis="$(native_abis "$dest")"
   if [ "$abi" = "universal" ]; then
@@ -183,15 +171,15 @@ verify_apk() { # <variant> <abi-or-universal> <src> <dest>
     echo "::error::could not read the signing certificate of $dest" >&2
     return 1
   fi
-  if [ "$variant" = "release" ] && [[ "$certs" == *"Android Debug"* ]]; then
+  if [[ "$certs" == *"Android Debug"* ]]; then
     echo "::error::$dest is signed with a debug certificate" >&2
     return 1
   fi
-  if [ -n "${SIGNER_OF[$variant]:-}" ] && [ "${SIGNER_OF[$variant]}" != "$digest" ]; then
-    echo "::error::$dest is signed with a different key than the other $variant APKs" >&2
+  if [ -n "$SIGNER" ] && [ "$SIGNER" != "$digest" ]; then
+    echo "::error::$dest is signed with a different key than the other APKs" >&2
     return 1
   fi
-  SIGNER_OF[$variant]="$digest"
+  SIGNER="$digest"
 
   echo "OK  $(basename "$dest")  size=$size  abis=$abis  package=$pkg  version=$name($code)  signer=$signer  cert=$digest"
   echo "| \`$(basename "$dest")\` | $size | ${abis} | $pkg | ${signer}<br>\`${digest}\` |" >> "$SUMMARY"
@@ -199,32 +187,17 @@ verify_apk() { # <variant> <abi-or-universal> <src> <dest>
 }
 
 LAST_PERMISSIONS=""
-for variant in "$@"; do
-  case "$variant" in debug | release) ;; *) echo "::error::unknown variant '$variant'" >&2; exit 2 ;; esac
-  for abi in "${ABIS[@]}" universal; do
-    src="$(find_apk "$variant" "$abi")"
-    verify_apk "$variant" "$abi" "$src" "$OUT_DIR/fOCUS-${variant}-${abi}.apk"
-  done
-  count="$(find "$OUT_DIR" -maxdepth 1 -name "fOCUS-${variant}-*.apk" | wc -l | tr -d ' ')"
-  if [ "$count" -ne 5 ]; then
-    echo "::error::Expected exactly 5 ${variant} APKs in $OUT_DIR, found $count" >&2
-    exit 1
-  fi
-  echo "Merged permissions ($variant universal): $(printf '%s' "$LAST_PERMISSIONS" | paste -sd' ' -)"
-  printf '\nMerged permissions (%s universal):\n\n%s\n\n' "$variant" "$(printf '%s\n' "$LAST_PERMISSIONS" | sed 's/^/- /')" >> "$PERMISSION_NOTES"
+for abi in "${ABIS[@]}" universal; do
+  src="$(find_apk "$abi")"
+  verify_apk "$abi" "$src" "$OUT_DIR/fOCUS-${VERSION_NAME}-${abi}.apk"
 done
-
-# Release signing secrets sign both build types, so a debug APK must be able to update a release one.
-if [ -n "${SIGNER_OF[debug]:-}" ] && [ -n "${SIGNER_OF[release]:-}" ] && [ "${SIGNER_OF[debug]}" != "${SIGNER_OF[release]}" ]; then
-  echo "::error::debug and release APKs are signed with different keys" >&2
-  exit 1
-fi
+echo "Merged permissions (universal): $(printf '%s' "$LAST_PERMISSIONS" | paste -sd' ' -)"
+printf '\nMerged permissions (universal):\n\n%s\n\n' "$(printf '%s\n' "$LAST_PERMISSIONS" | sed 's/^/- /')" >> "$PERMISSION_NOTES"
 cat "$PERMISSION_NOTES" >> "$SUMMARY"
 
-expected_total=$(( 5 * $# ))
 total="$(find "$OUT_DIR" -maxdepth 1 -name 'fOCUS-*.apk' | wc -l | tr -d ' ')"
-if [ "$total" -ne "$expected_total" ]; then
-  echo "::error::Expected $expected_total APKs in $OUT_DIR, found $total" >&2
+if [ "$total" -ne 5 ]; then
+  echo "::error::Expected 5 APKs in $OUT_DIR, found $total" >&2
   exit 1
 fi
 echo "All $total APKs verified."

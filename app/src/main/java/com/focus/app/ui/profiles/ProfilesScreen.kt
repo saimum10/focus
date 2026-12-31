@@ -124,8 +124,12 @@ fun ProfilesScreen(
     }
 
     val title = if (focusUserId == null) R.string.profiles_title else R.string.profile_dashboard_title
-    FocusScreen(title = stringResource(title), onBack = onBack) {
-        SecondaryButton(stringResource(R.string.profiles_refresh), { tick++ }, enabled = !busy)
+    FocusScreen(
+        title = stringResource(title),
+        onBack = onBack,
+        onRefresh = { tick++ },
+        refreshEnabled = !busy,
+    ) {
         // Only before the first answer: a later reload keeps the page as it is, so nothing jumps.
         if (loading && listing == null) NoteText(stringResource(R.string.profiles_loading))
         if (busy) NoteText(stringResource(R.string.profiles_working))

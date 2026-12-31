@@ -1,5 +1,8 @@
 package com.focus.app.ui.kill
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -12,6 +15,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -24,13 +28,13 @@ import com.focus.app.domain.KillSettings
 import com.focus.app.domain.KillSettingsRepository
 import com.focus.app.domain.ScreenOffKillControl
 import com.focus.app.ui.components.ActionRow
-import com.focus.app.ui.components.ChipFlow
-import com.focus.app.ui.components.FocusChip
 import com.focus.app.ui.components.FocusScreen
+import com.focus.app.ui.components.Hairline
 import com.focus.app.ui.components.LearnMoreSheet
 import com.focus.app.ui.components.NavRow
 import com.focus.app.ui.components.NoteText
 import com.focus.app.ui.components.SectionCard
+import com.focus.app.ui.components.SelectableRow
 import com.focus.app.ui.components.SwitchRow
 import kotlinx.coroutines.launch
 import java.io.IOException
@@ -43,6 +47,36 @@ private fun RiskDialog(title: Int, body: Int, onConfirm: () -> Unit, onDismiss: 
         text = { Text(stringResource(body)) },
         confirmButton = { TextButton(onClick = onConfirm) { Text(stringResource(R.string.kill_turn_on)) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.kill_cancel)) } },
+    )
+}
+
+private fun KillMethod.note() = if (this == KillMethod.Auto) R.string.kill_method_note else null
+
+/** The kill methods as a single choice, with the Device Owner check under them. */
+@Composable
+private fun MethodDialog(
+    selected: KillMethod,
+    onSelect: (KillMethod) -> Unit,
+    onDismiss: () -> Unit,
+    check: @Composable () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.kill_method)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                KillMethod.entries.forEach { method ->
+                    SelectableRow(
+                        title = stringResource(method.label()),
+                        supporting = method.note()?.let { stringResource(it) },
+                        selected = method == selected,
+                        onClick = { onSelect(method) },
+                    )
+                }
+                check()
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.kill_cancel)) } },
     )
 }
 
@@ -60,6 +94,7 @@ fun KillSettingsScreen(
     var askScreenOff by rememberSaveable { mutableStateOf(false) }
     var watcherFailed by rememberSaveable { mutableStateOf(false) }
     var learn by remember { mutableStateOf(false) }
+    var pickMethod by rememberSaveable { mutableStateOf(false) }
     val state by killer.state.collectAsStateWithLifecycle()
     // Shizuku is started outside the app, so ask again on every return.
     var resumes by remember { mutableIntStateOf(0) }
@@ -102,21 +137,14 @@ fun KillSettingsScreen(
             onDismiss = { askScreenOff = false },
         )
     }
-    if (learn) {
-        LearnMoreSheet(stringResource(R.string.kill_settings), stringResource(R.string.kill_learn)) { learn = false }
-    }
-
-    FocusScreen(title = stringResource(R.string.kill_settings), onBack = onBack) {
-        SectionCard(stringResource(R.string.kill_method)) {
-            ChipFlow {
-                KillMethod.entries.forEach { method ->
-                    FocusChip(stringResource(method.label()), current.method == method) {
-                        save({ it.copy(method = method) })
-                    }
-                }
-            }
-            NoteText(stringResource(R.string.kill_method_note))
+    if (pickMethod) {
+        MethodDialog(
+            selected = current.method,
+            onSelect = { method -> pickMethod = false; save({ it.copy(method = method) }) },
+            onDismiss = { pickMethod = false },
+        ) {
             if (availability?.canTestOwner == true) {
+                Hairline()
                 ActionRow(
                     title = stringResource(R.string.kill_test),
                     supporting = stringResource(R.string.kill_test_hint),
@@ -125,6 +153,17 @@ fun KillSettingsScreen(
                     enabled = state != KillState.Running,
                 )
                 if (state !is KillState.Done) KillOutcome(state)
+            }
+        }
+    }
+    if (learn) {
+        LearnMoreSheet(stringResource(R.string.kill_settings), stringResource(R.string.kill_learn)) { learn = false }
+    }
+
+    FocusScreen(title = stringResource(R.string.kill_settings), onBack = onBack) {
+        SectionCard(stringResource(R.string.kill_method)) {
+            NavRow(stringResource(current.method.label()), current.method.note()?.let { stringResource(it) }) {
+                pickMethod = true
             }
         }
         SectionCard(stringResource(R.string.settings_whitelist)) {

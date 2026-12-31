@@ -2,8 +2,10 @@ package com.focus.app.ui.navigation
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.material3.Icon
@@ -23,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
@@ -87,7 +90,14 @@ fun FocusShell(
             ),
         )
         if (!keyboardOpen) {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+            // Material's bar is 80dp. This one is 64dp, plus room for a larger font and the system inset.
+            val barHeight = 64.dp +
+                16.dp * (LocalDensity.current.fontScale - 1f).coerceAtLeast(0f) +
+                WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+            NavigationBar(
+                modifier = Modifier.height(barHeight),
+                containerColor = MaterialTheme.colorScheme.surface,
+            ) {
                 Tab.entries.forEach { tab ->
                     NavigationBarItem(
                         selected = tab == selected,

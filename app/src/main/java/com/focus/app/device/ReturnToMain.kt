@@ -1,19 +1,13 @@
 package com.focus.app.device
 
 import android.Manifest
-import android.annotation.SuppressLint
 import android.app.AlertDialog
-import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.app.StatusBarManager
 import android.app.admin.DeviceAdminService
 import android.app.admin.DevicePolicyManager
-import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.drawable.Icon
 import android.os.Build
@@ -22,14 +16,11 @@ import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import android.widget.Toast
 import com.focus.app.R
-import com.focus.app.ui.profiles.ReturnConfirmActivity
 
 private const val CHANNEL = "return_to_main"
-private const val NOTIFICATION_ID = 4301
-private const val ACTION_DISMISSED = "com.focus.app.RETURN_DISMISSED"
 
 /**
- * The way back from a user that fOCUS made: a standing notification and a Quick Settings tile.
+ * The way back from a user that fOCUS made: a Quick Settings tile.
  * Everything here does nothing in the main user or in a user fOCUS does not own.
  */
 object ReturnToMain {
@@ -52,7 +43,7 @@ object ReturnToMain {
                 PackageManager.DONT_KILL_APP,
             )
             allowNotifications(context)
-            post(context)
+            removeOldNotification(context)
         } catch (_: RuntimeException) {
             // The buttons inside fOCUS still work; the next start tries again.
         }
@@ -84,54 +75,15 @@ object ReturnToMain {
         )
     }
 
-    @SuppressLint("MissingPermission")
-    private fun post(context: Context) {
-        val manager = context.getSystemService(NotificationManager::class.java) ?: return
-        val label = context.getString(R.string.return_main)
-        manager.createNotificationChannel(NotificationChannel(CHANNEL, label, NotificationManager.IMPORTANCE_LOW))
-        val back = confirmScreen(context)
-        val icon = Icon.createWithResource(context, R.drawable.ic_back)
-        manager.notify(
-            NOTIFICATION_ID,
-            Notification.Builder(context, CHANNEL)
-                .setSmallIcon(icon)
-                .setContentTitle(label)
-                .setContentText(context.getString(R.string.return_main_text))
-                .setContentIntent(back)
-                .addAction(Notification.Action.Builder(icon, label, back).build())
-                // Android 14 lets an ongoing notification be swiped away: it is posted again.
-                .setDeleteIntent(dismissed(context))
-                .setOngoing(true)
-                .setOnlyAlertOnce(true)
-                .build(),
-        )
+    /** Removes the standing notification an older version posted: deleting its channel cancels it. */
+    private fun removeOldNotification(context: Context) {
+        context.getSystemService(NotificationManager::class.java)?.deleteNotificationChannel(CHANNEL)
     }
-
-    /** An activity, not a broadcast: Android 12+ lets no receiver open a screen from a notification tap. */
-    private fun confirmScreen(context: Context): PendingIntent = PendingIntent.getActivity(
-        context,
-        0,
-        Intent(context, ReturnConfirmActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-    )
-
-    private fun dismissed(context: Context): PendingIntent = PendingIntent.getBroadcast(
-        context,
-        0,
-        Intent(context, ReturnToMainReceiver::class.java).setAction(ACTION_DISMISSED),
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-    )
 
     fun go(context: Context) {
         if (!AndroidSecondSpace(context).returnToMain()) {
             Toast.makeText(context, R.string.space_failed, Toast.LENGTH_LONG).show()
         }
-    }
-}
-
-class ReturnToMainReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == ACTION_DISMISSED) ReturnToMain.refresh(context)
     }
 }
 
