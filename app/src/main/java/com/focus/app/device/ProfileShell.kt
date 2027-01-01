@@ -76,6 +76,13 @@ internal class ProfileShell(private val shell: ShellTransport) {
         if (output.lineSequence().none { it.trim().startsWith("Success:") }) fail(output.trim().take(200))
     }
 
+    /** `-f` force-stops, `-w` waits until the user is down. */
+    fun stop(id: Int) {
+        require(id > 0)
+        val output = run("am stop-user -w -f \"$1\" 2>&1", listOf(id.toString()), CHANGE_SECONDS).trim()
+        if (SWITCH_ERRORS.any { it in output }) fail(output.take(200))
+    }
+
     private fun run(script: String, args: List<String>, seconds: Long): String {
         val output = shell.run(listOf("sh", "-c", "$script\necho $END", "sh") + args, seconds)
         val lines = output.lines()

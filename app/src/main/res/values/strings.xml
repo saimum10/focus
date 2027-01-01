@@ -688,6 +688,7 @@
     <string name="profiles_apps_installed">%1$d installed, %2$d not part of the system</string>
     <string name="profiles_unknown">Unknown</string>
     <string name="profiles_clone_note">Managed by the phone maker. Remove it from the phone\'s own app cloner settings.</string>
+    <string name="profiles_stop">Stop (force off)</string>
     <string name="profiles_delete">Delete profile</string>
     <string name="profiles_delete_title">Delete Profile?</string>
     <string name="profiles_delete_body">This will remove the selected profile and its associated apps and data.\n\n%1$s (user %2$d)</string>

@@ -214,6 +214,13 @@ fun ProfilesScreen(
                         }
                         switched?.takeIf { it.first == profile.userId }?.let { NoteText(switchText(it.second)) }
                     }
+                    if (profile.canStop) {
+                        SecondaryButton(
+                            stringResource(R.string.profiles_stop),
+                            { perform { profiles.stop(profile.serial) } },
+                            enabled = !busy,
+                        )
+                    }
                     SecondaryButton(stringResource(R.string.profile_apps_open), { onOpenApps(profile.userId) }, enabled = !busy)
                     SecondaryButton(
                         stringResource(R.string.shortcut_add),

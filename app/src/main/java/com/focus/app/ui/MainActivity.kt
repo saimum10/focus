@@ -56,6 +56,9 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         if (savedInstanceState == null) {
             route = intent.profileRoute()
+            com.focus.app.device.OwnerName.apply(applicationContext)
+            // TEMPORARY test hook (logcat tag DPM_TEST). Remove after testing.
+            com.focus.app.device.ProfileRestrictionTest.run(applicationContext)
             // Only does something inside a user fOCUS made. Posted, so the activity is on screen.
             window.decorView.post { com.focus.app.device.ReturnToMain.askForTile(this) }
         }

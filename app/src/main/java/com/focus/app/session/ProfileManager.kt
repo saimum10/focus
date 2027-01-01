@@ -80,6 +80,24 @@ class ProfileManager(
         }
     }
 
+    override suspend fun stop(serial: Long): ProfileResult = withContext(NonCancellable) {
+        lock.withLock {
+            // Looked up again now, for the same reason as in delete.
+            val target = list().profiles.firstOrNull { it.serial == serial }
+                ?: return@withLock ProfileResult.Failed("That user no longer exists")
+            if (target.state == ProfileState.Stopped) return@withLock ProfileResult.Done
+            if (!target.canStop) return@withLock ProfileResult.Failed("This user cannot be stopped")
+            val refusal = withContext(io) { platform.stop(target) }
+            if (refusal != null) return@withLock ProfileResult.Failed(refusal)
+            repeat(CHECKS) {
+                val seen = list().profiles.firstOrNull { it.serial == serial }
+                if (seen?.state == ProfileState.Stopped) return@withLock ProfileResult.Done
+                delay(CHECK_PAUSE_MILLIS)
+            }
+            ProfileResult.Unconfirmed
+        }
+    }
+
     private suspend fun record(userId: Int, name: String): ProfileResult {
         val serial = withContext(io) { platform.serialOf(userId) }
         if (serial < 0) return ProfileResult.Unconfirmed

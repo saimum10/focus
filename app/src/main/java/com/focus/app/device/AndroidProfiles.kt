@@ -162,6 +162,28 @@ internal class AndroidProfiles(
         e.message ?: e.javaClass.simpleName
     }
 
+    /** Device Owner first (full users, Android 9+), otherwise the shell through Shizuku. */
+    override fun stop(profile: ProfileInfo): String? = try {
+        val byOwner = if (profile.type == ProfileType.FullUser && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && isOwner()) {
+            dpm.stopUser(admin, handle(profile.userId))
+        } else {
+            null
+        }
+        when {
+            byOwner == UserManager.USER_OPERATION_SUCCESS -> null
+            hasShell() -> {
+                shell.stop(profile.userId)
+                null
+            }
+            byOwner != null -> "The system refused (code $byOwner)"
+            else -> "Stopping this user needs Shizuku"
+        }
+    } catch (e: IOException) {
+        e.message ?: e.javaClass.simpleName
+    } catch (e: RuntimeException) {
+        e.message ?: e.javaClass.simpleName
+    }
+
     /** Profile broadcasts, plus the user events Android sends to a Device Owner. Collected while the screen is open. */
     override fun changes(): Flow<Unit> = merge(profileEvents(app, packages = false), ProfileEventBus.events.map { })
 }

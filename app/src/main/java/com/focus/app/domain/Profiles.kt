@@ -54,6 +54,10 @@ val ProfileInfo.canDelete: Boolean
     get() = serial >= 0 && !isCurrent && userId != 0 &&
         (type == ProfileType.FullUser || type == ProfileType.Managed)
 
+/** Any running (or not known to be stopped) user except the main and the current one. */
+val ProfileInfo.canStop: Boolean
+    get() = serial >= 0 && !isCurrent && userId != 0 && state != ProfileState.Stopped
+
 /** [complete] is false when there may be users this app is not allowed to see. */
 data class ProfileListing(val profiles: List<ProfileInfo>, val complete: Boolean, val error: String? = null)
 
@@ -81,6 +85,8 @@ interface ProfilePlatform {
     /** Null when the system accepted the removal, otherwise what it said. */
     fun remove(profile: ProfileInfo): String?
     fun serialOf(userId: Int): Long
+    /** Ends every process of that user. Null when the system accepted it, otherwise what it said. */
+    fun stop(profile: ProfileInfo): String? = "Stopping is not supported here"
     fun changes(): Flow<Unit>
 }
 
@@ -96,5 +102,6 @@ interface Profiles {
     suspend fun list(): ProfileListing
     suspend fun create(type: NewProfileType, name: String): ProfileResult
     suspend fun delete(serial: Long): ProfileResult
+    suspend fun stop(serial: Long): ProfileResult = ProfileResult.Failed("Stopping is not supported here")
     fun changes(): Flow<Unit>
 }
