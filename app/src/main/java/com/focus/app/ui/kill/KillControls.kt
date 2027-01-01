@@ -25,6 +25,7 @@ internal fun KillMethod.label() = when (this) {
     KillMethod.Auto -> R.string.kill_method_auto
     KillMethod.Shizuku -> R.string.kill_method_shizuku
     KillMethod.DeviceOwner -> R.string.kill_method_owner
+    KillMethod.OwnerHide -> R.string.kill_method_hide
 }
 
 internal fun KillBlocker.text() = when (this) {
@@ -51,10 +52,10 @@ internal fun KillOutcome(state: KillState) {
         KillState.Running -> NoteText(stringResource(R.string.kill_running))
         is KillState.Done -> {
             val report = state.report
-            val summary = if (report.method == KillMethod.Shizuku) {
-                R.string.kill_done_shizuku
-            } else {
-                R.string.kill_done_owner
+            val summary = when (report.method) {
+                KillMethod.Shizuku -> R.string.kill_done_shizuku
+                KillMethod.OwnerHide -> R.string.kill_done_hide
+                else -> R.string.kill_done_owner
             }
             NoteText(stringResource(summary, report.done, report.skipped, report.failed))
             NoteText(stringResource(R.string.kill_method_uses, stringResource(report.method.label())))
@@ -66,6 +67,14 @@ internal fun KillOutcome(state: KillState) {
         is KillState.Blocked -> NoteText(stringResource(state.reason.text()))
         is KillState.Tested -> NoteText(stringResource(state.result.text()))
         KillState.Failed -> NoteText(stringResource(R.string.kill_failed))
+        is KillState.Tried -> {
+            if (state.names.isEmpty()) {
+                NoteText(stringResource(R.string.kill_try_none))
+            } else {
+                NoteText(stringResource(R.string.kill_tried, state.names.joinToString()))
+            }
+            if (state.failed > 0) NoteText(stringResource(R.string.kill_try_failed, state.failed))
+        }
     }
 }
 

@@ -62,7 +62,7 @@ class AppManager(
         if (!system) return RemoveMethod.Uninstall.takeIf { device.isOwner() }
         val choice = settings.settings.first().method
         return when {
-            choice != KillMethod.DeviceOwner && device.shizukuReady() -> RemoveMethod.ShizukuUninstall
+            (choice == KillMethod.Auto || choice == KillMethod.Shizuku) && device.shizukuReady() -> RemoveMethod.ShizukuUninstall
             choice != KillMethod.Shizuku && device.isOwner() -> RemoveMethod.OwnerDisable
             else -> null
         }

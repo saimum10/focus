@@ -165,6 +165,17 @@ fun KillSettingsScreen(
             NavRow(stringResource(current.method.label()), current.method.note()?.let { stringResource(it) }) {
                 pickMethod = true
             }
+            if (current.method == KillMethod.OwnerHide) {
+                Hairline()
+                ActionRow(
+                    title = stringResource(R.string.kill_try),
+                    supporting = stringResource(R.string.kill_try_hint),
+                    action = stringResource(R.string.kill_try_run),
+                    onAction = killer::tryOwnerHide,
+                    enabled = state != KillState.Running,
+                )
+                if (state is KillState.Tried) KillOutcome(state)
+            }
         }
         SectionCard(stringResource(R.string.settings_whitelist)) {
             NavRow(stringResource(R.string.allowed_title), stringResource(R.string.kill_whitelist_sub), onOpenWhitelist)

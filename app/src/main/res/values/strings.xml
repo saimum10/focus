@@ -512,7 +512,7 @@
     <string name="kill_test_nothing">No running app to test with. Open one and try again.</string>
     <string name="kill_test_needs">The test needs both Device Owner and Shizuku.</string>
     <string name="kill_test_failed">Test failed. Nothing was saved.</string>
-    <string name="kill_stuck">%1$d apps are still suspended from an interrupted run.</string>
+    <string name="kill_stuck">%1$d apps are still suspended or hidden from an interrupted run.</string>
     <string name="kill_release">Release them</string>
     <string name="kill_shortcut">Home screen shortcut</string>
     <string name="kill_shortcut_asked">Confirm it in your launcher.</string>
@@ -537,6 +537,14 @@
     <string name="kill_screen_off_confirm">Every screen off will close apps without asking, including music and navigation that are not whitelisted. Turn this switch off to stop.</string>
     <string name="kill_screen_off_failed">Failed: the system did not start the watcher. Open fOCUS again or switch this off and on.</string>
     <string name="kill_service_text">Closes apps when the screen turns off</string>
+    <string name="kill_method_hide">Device Owner (hide, then show)</string>
+    <string name="kill_done_hide">%1$d hidden and shown again · %2$d skipped · %3$d failed</string>
+    <string name="kill_try">Try on 3 apps first</string>
+    <string name="kill_try_hint">Home screen icons or widgets of a hidden app may be lost.</string>
+    <string name="kill_try_run">Try</string>
+    <string name="kill_tried">Hidden and shown again: %1$s. Check their icons and widgets.</string>
+    <string name="kill_try_none">No app to try.</string>
+    <string name="kill_try_failed">%1$d could not be hidden.</string>
     <string name="kill_turn_on">Turn on</string>
     <string name="kill_learn">A force-stopped app may get no notifications or alarms until you open it again. Whitelist messaging, alarm, VPN and similar apps.\n\nAn app can start again by itself, so this does not keep apps closed.\n\nApps without a launcher icon are not touched. Screen-off kill is skipped during calls.</string>
     <string name="manager_title">App manager</string>

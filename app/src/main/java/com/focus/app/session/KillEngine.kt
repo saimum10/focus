@@ -69,6 +69,8 @@ class KillEngine(
 
     override fun testOwnerMethod() = exclusive { KillState.Tested(test()) }
 
+    override fun tryOwnerHide() = exclusive { runHide(limit = TRIAL) }
+
     override fun dismiss() {
         if (mutableState.value != KillState.Running) mutableState.value = KillState.Idle
     }
@@ -133,7 +135,11 @@ class KillEngine(
         return when (route) {
             is KillRoute.Blocked -> KillState.Blocked(route.reason)
             is KillRoute.Use ->
-                if (route.method == KillMethod.Shizuku) runShizuku(current) else runOwner(current)
+                when (route.method) {
+                    KillMethod.Shizuku -> runShizuku(current)
+                    KillMethod.OwnerHide -> runHide()
+                    else -> runOwner(current)
+                }
         }
     }
 
@@ -167,6 +173,53 @@ class KillEngine(
                 failed.size,
             ),
         )
+    }
+
+    private suspend fun runHide(limit: Int? = null): KillState = guard.withOwnedSuspensions { owned ->
+        if (owned == null || !device.isOwner()) return@withOwnedSuspensions KillState.Failed
+        release(owned)
+        // System apps are never hidden, whatever the setting says.
+        val current = settings.settings.first().copy(includeSystem = false)
+        val plan = plan(current, owned + device.keepVisible())
+        val targets = if (limit == null) plan.targets else plan.targets.take(limit).toSet()
+        val failed = hidePulse(targets)
+        if (limit == null) {
+            KillState.Done(
+                KillReport(
+                    KillMethod.OwnerHide,
+                    targets.size - failed.size,
+                    plan.alreadyStopped,
+                    plan.skipped,
+                    failed.size,
+                ),
+            )
+        } else {
+            val labels = apps.loadApps().associate { it.packageName to it.label }
+            KillState.Tried((targets - failed).map { labels[it] ?: it }, failed.size)
+        }
+    }
+
+    /** Hides and shows [targets] one at a time. Returns those refused or still hidden. */
+    private suspend fun hidePulse(targets: Set<String>): Set<String> {
+        if (targets.isEmpty()) return emptySet()
+        // Nothing is hidden unless this write worked.
+        journal.save(journal.load() + targets)
+        val failed = HashSet<String>()
+        for (packageName in targets) {
+            try {
+                try {
+                    if (!device.setHidden(packageName, true)) failed += packageName
+                } finally {
+                    device.setHidden(packageName, false)
+                }
+            } catch (e: RuntimeException) {
+                failed += packageName
+                DebugLog.add("kill", "hide $packageName: ${e.message}")
+            }
+        }
+        val stuck = targets.filterTo(HashSet()) { device.isHidden(it) }
+        journal.save(journal.load() - (targets - stuck))
+        return failed + stuck
     }
 
     /** Suspends and releases [targets]. Returns those refused or still suspended. */
@@ -206,8 +259,11 @@ class KillEngine(
         if (pending.isEmpty()) return true
         // What the session owns is released by the session.
         val mine = pending - owned
-        if (device.isOwner() && mine.isNotEmpty()) device.setSuspended(mine, false)
-        val stuck = mine.filterTo(HashSet()) { device.state(it)?.suspended == true }
+        if (device.isOwner() && mine.isNotEmpty()) {
+            device.setSuspended(mine, false)
+            mine.filter { device.isHidden(it) }.forEach { device.setHidden(it, false) }
+        }
+        val stuck = mine.filterTo(HashSet()) { device.state(it)?.suspended == true || device.isHidden(it) }
         journal.save(stuck)
         return stuck.isEmpty()
     }
@@ -240,5 +296,6 @@ class KillEngine(
     private companion object {
         const val CHUNK = 25
         const val SAMPLE = 3
+        const val TRIAL = 3
     }
 }

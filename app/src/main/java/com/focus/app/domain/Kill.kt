@@ -4,7 +4,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 
 /** How "Kill all" closes apps. [Auto] prefers Shizuku and reports which one really ran. */
-enum class KillMethod { Auto, Shizuku, DeviceOwner }
+enum class KillMethod { Auto, Shizuku, DeviceOwner, OwnerHide }
 
 /** Whether suspend followed by unsuspend really ends processes on this system build. */
 enum class OwnerKillVerdict { Untested, Kills, DoesNotKill }
@@ -57,6 +57,15 @@ interface KillDevice {
     /** Running process ids per package, read through Shizuku. Throws if the list cannot be read. */
     fun processIds(packages: Set<String>): Map<String, Set<Int>>
 
+    /** Device Owner only. Hiding an app ends its processes. False when the system refused. */
+    fun setHidden(packageName: String, hidden: Boolean): Boolean = false
+
+    /** True while an installed app is hidden. [state] answers null for such an app. */
+    fun isHidden(packageName: String): Boolean = false
+
+    /** Apps that hiding would disturb, such as the default SMS app. */
+    fun keepVisible(): Set<String> = emptySet()
+
     fun inCall(): Boolean
 
     /** The live wallpaper app: force-stopping it would reset the person's wallpaper. */
@@ -93,6 +102,9 @@ fun resolveKillRoute(
         KillMethod.Shizuku ->
             if (shizuku) KillRoute.Use(KillMethod.Shizuku) else KillRoute.Blocked(KillBlocker.ShizukuNeeded)
         KillMethod.DeviceOwner -> ownerRoute()
+        // Chosen by the person, so it needs no Shizuku test.
+        KillMethod.OwnerHide ->
+            if (owner) KillRoute.Use(KillMethod.OwnerHide) else KillRoute.Blocked(KillBlocker.OwnerNeeded)
         KillMethod.Auto -> when {
             shizuku -> KillRoute.Use(KillMethod.Shizuku)
             owner -> ownerRoute()
@@ -159,6 +171,9 @@ sealed interface KillState {
     data class Tested(val result: OwnerTestResult) : KillState
 
     data object Failed : KillState
+
+    /** A hide trial on a few apps: the [names] to look for on the home screen afterwards. */
+    data class Tried(val names: List<String>, val failed: Int) : KillState
 }
 
 data class KillAvailability(
@@ -184,6 +199,9 @@ interface AppKiller {
     suspend fun killNow(): Boolean
 
     fun testOwnerMethod()
+
+    /** Hides and shows only a few apps, so the person can check icons and widgets first. */
+    fun tryOwnerHide() {}
 
     fun dismiss()
 
