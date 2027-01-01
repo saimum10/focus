@@ -28,11 +28,8 @@ object ProfileRestrictionTest {
                 return
             }
             val admin = ComponentName(context, FocusDeviceAdminReceiver::class.java)
-            val cloneKey = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                UserManager.DISALLOW_ADD_CLONE_PROFILE
-            } else {
-                "no_add_clone_profile"
-            }
+            // The public SDK has no constant for this key, so it is written out.
+            val cloneKey = "no_add_clone_profile"
             Log.i(TAG, "Device Owner confirmed, SDK ${Build.VERSION.SDK_INT}")
             clear(dpm, users, admin, UserManager.DISALLOW_ADD_MANAGED_PROFILE)
             clear(dpm, users, admin, cloneKey)
