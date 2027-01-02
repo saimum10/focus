@@ -12,8 +12,8 @@ import kotlinx.coroutines.CancellationException
 @Composable
 fun ProfileManagerScreen(onOpen: (String) -> Unit, onBack: () -> Unit) {
     FocusScreen(title = stringResource(R.string.pm_title), onBack = onBack) {
-        NavRow(stringResource(R.string.profiles_title), stringResource(R.string.pm_profiles_note)) { onOpen("profiles") }
-        NavRow(stringResource(R.string.pm_apps), stringResource(R.string.pm_apps_note)) { onOpen("app_manager") }
+        NavRow(stringResource(R.string.profiles_title), null) { onOpen("profiles") }
+        NavRow(stringResource(R.string.pm_apps), null) { onOpen("app_manager") }
         NavRow(stringResource(R.string.pm_shortcuts), null) { onOpen("shortcuts") }
         NavRow(stringResource(R.string.oem_title), null) { onOpen("oem") }
         NavRow(stringResource(R.string.pm_caps), null) { onOpen("capabilities") }

@@ -69,14 +69,14 @@ fun SettingsScreen(
 
     FocusScreen(title = stringResource(R.string.settings_title), onBack = null) {
         SectionCard(stringResource(R.string.settings_setup)) {
-            NavRow(stringResource(R.string.guide_title), stringResource(R.string.settings_guide_sub), onOpenGuide)
-            NavRow(stringResource(R.string.settings_intro), stringResource(R.string.settings_intro_sub), onOpenIntro)
+            NavRow(stringResource(R.string.guide_title), null, onOpenGuide)
+            NavRow(stringResource(R.string.settings_intro), null, onOpenIntro)
         }
 
         SectionCard(stringResource(R.string.settings_appearance)) {
             NavRow(
                 stringResource(R.string.settings_appearance),
-                stringResource(R.string.settings_appearance_sub),
+                null,
                 onOpenAppearance,
             )
         }
@@ -93,10 +93,10 @@ fun SettingsScreen(
         }
 
         SectionCard(stringResource(R.string.settings_safety)) {
-            NavRow(stringResource(R.string.emergency_title), stringResource(R.string.settings_emergency_sub), onOpenEmergency)
-            NavRow(stringResource(R.string.trusted_title), stringResource(R.string.settings_trusted_sub), onOpenTrusted)
-            NavRow(stringResource(R.string.audit_title), stringResource(R.string.settings_audit_sub), onOpenAudit)
-            NavRow(stringResource(R.string.status_title), stringResource(R.string.settings_status_sub), onOpenRecoveryStatus)
+            NavRow(stringResource(R.string.emergency_title), null, onOpenEmergency)
+            NavRow(stringResource(R.string.trusted_title), null, onOpenTrusted)
+            NavRow(stringResource(R.string.audit_title), null, onOpenAudit)
+            NavRow(stringResource(R.string.status_title), null, onOpenRecoveryStatus)
             SwitchRow(
                 title = stringResource(R.string.session_protect_title),
                 supporting = stringResource(R.string.session_protect_sub),
@@ -107,10 +107,10 @@ fun SettingsScreen(
         }
 
         SectionCard(stringResource(R.string.settings_about)) {
-            NavRow(stringResource(R.string.settings_privacy), stringResource(R.string.settings_privacy_sub)) {
+            NavRow(stringResource(R.string.settings_privacy), null) {
                 learn = R.string.settings_privacy to R.string.settings_privacy_body
             }
-            NavRow(stringResource(R.string.settings_about), stringResource(R.string.settings_about_sub)) {
+            NavRow(stringResource(R.string.settings_about), null) {
                 learn = R.string.settings_about to R.string.settings_about_body
             }
             InfoRow(stringResource(R.string.settings_version), versionName)

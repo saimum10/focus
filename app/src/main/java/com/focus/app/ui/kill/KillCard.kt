@@ -62,6 +62,6 @@ fun KillCard(killer: AppKiller, settings: KillSettingsRepository, onOpenSettings
                 }
             })
         }
-        NavRow(stringResource(R.string.kill_settings), stringResource(R.string.kill_settings_sub), onOpenSettings)
+        NavRow(stringResource(R.string.kill_settings), null, onOpenSettings)
     }
 }

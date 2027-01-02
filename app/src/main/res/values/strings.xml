@@ -275,10 +275,8 @@
     <!-- Settings, privacy, about -->
     <string name="settings_title">Settings</string>
     <string name="settings_setup">Setup</string>
-    <string name="settings_appearance_sub">Theme, accent color and layout</string>
     <string name="settings_guide_sub">Permissions and managed-device setup</string>
     <string name="settings_intro">Introduction</string>
-    <string name="settings_intro_sub">Read again what fOCUS can and cannot do</string>
     <string name="settings_appearance">Appearance</string>
     <string name="settings_privacy">Privacy</string>
     <string name="settings_privacy_body">fOCUS works entirely on your device. It has no account, no internet permission and no analytics. Nothing is sent anywhere. The lists of apps you select or always allow, your session history, the trusted person’s name (and optional phone number), a salted hash of their PIN and the recovery log are stored only on this device.\n\nStatistics are calculated on the device from that history and add nothing to what is stored. To delete everything it stores, clear its storage in Android settings or uninstall it.</string>
@@ -300,9 +298,6 @@
     <string name="emergency_open_recovery">End session with a trusted person</string>
     <string name="emergency_privacy_note">fOCUS does not place calls itself and holds no call permission. Nothing about this screen is stored or sent.</string>
     <string name="settings_safety">Safety &amp; Recovery</string>
-    <string name="settings_emergency_sub">Emergency calling and information</string>
-    <string name="settings_trusted_sub">Who can end a session early, and how</string>
-    <string name="settings_audit_sub">What happened, and when</string>
 
     <!-- Phase 6: active session and review -->
     <string name="active_emergency">Emergency</string>
@@ -402,7 +397,6 @@
     <string name="audit_config_pin_failed">Wrong PIN while changing trusted-person settings</string>
 
     <string name="status_title">Recovery status</string>
-    <string name="settings_status_sub">What is still restricted and why</string>
     <string name="home_needs_recovery">Something needs recovery. Open Recovery status.</string>
     <string name="home_status_release_pending">Release not finished</string>
     <string name="status_session">Session</string>
@@ -454,8 +448,6 @@
     <string name="learn_more">Learn more</string>
     <string name="session_protect_sub">Block removing fOCUS during a session</string>
     <string name="session_protect_learn">During a session this blocks uninstall, force stop and clear data; with Shizuku it applies to all apps. It cannot be changed while a session runs.</string>
-    <string name="settings_privacy_sub">Everything stays on this device</string>
-    <string name="settings_about_sub">What fOCUS cannot promise</string>
     <string name="appearance_theme">Theme</string>
     <string name="theme_system">System</string>
     <string name="theme_light">Light</string>
@@ -523,7 +515,6 @@
     <string name="kill_test_run">Check</string>
     <string name="kill_quick_access">Quick access</string>
     <string name="kill_settings">Kill settings</string>
-    <string name="kill_settings_sub">Method, shortcuts, system apps, screen off</string>
     <string name="kill_method">Method</string>
     <string name="kill_method_note">Auto uses Shizuku when it runs, otherwise Device Owner.</string>
     <string name="kill_whitelist_sub">Apps Kill never closes</string>
@@ -739,9 +730,7 @@
     <string name="oem_copy">Copy report</string>
     <string name="oem_copied">Copied. The report names system components and settings keys; read it before sharing.</string>
     <string name="pm_title">Profile manager</string>
-    <string name="pm_profiles_note">List, create, switch, delete, shortcuts</string>
     <string name="pm_apps">App manager</string>
-    <string name="pm_apps_note">Apps of each profile</string>
     <string name="pm_caps">Permissions and capabilities</string>
     <string name="pm_user">User %1$d</string>
     <string name="pm_retry">Retry</string>
